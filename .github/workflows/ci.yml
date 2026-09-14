@@ -1,0 +1,258 @@
+# Baseline CI - build & test gate.
+#
+# Context that explains every odd-looking choice in this file:
+# development happens on Linux, where no Xcode, Swift toolchain, or iOS
+# simulator exists. These macOS runners are the ONLY place this project is
+# ever compiled or tested. Treat this workflow as the compiler you don't
+# have locally: it must fail loudly and legibly, never silently.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# macOS runner minutes are billed at a multiplier, so never let two runs of
+# the same ref race each other - the newer push always wins.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Cheap Linux gate. The offline validators parse the .pbxproj and the shared
+  # scheme with pure Python, so a corrupt project file (which we cannot detect
+  # by opening Xcode) is caught here in seconds instead of after ~2 minutes of
+  # billed macOS boot + toolchain time.
+  validate:
+    name: Validate project files (offline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Python version
+        run: python3 --version
+
+      # No third-party deps by design, so there is nothing to pip install.
+      - name: Run offline validators
+        run: python3 Scripts/validate_all.py
+
+  build-test:
+    name: Build & test (iOS Simulator)
+    # Gated on `validate` so a malformed project file never burns macOS minutes.
+    needs: validate
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      # Project requires objectVersion 77 => Xcode 16+.
+      RESULT_BUNDLE: TestResults.xcresult
+      XCODE_PROJECT: Baseline.xcodeproj
+      XCODE_SCHEME: Baseline
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Pin the toolchain explicitly. The image default can move under us
+      # between runner releases, and this project needs Xcode 16+ to even
+      # parse the project file.
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Toolchain diagnostics
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          echo "--- SDKs ---"
+          xcodebuild -showsdks
+          echo "--- swift ---"
+          swift --version || true
+          echo "--- selected developer dir ---"
+          xcode-select -p
+
+      # Runs before anything expensive: this is the step whose error message
+      # tells us a .pbxproj or scheme is malformed. We cannot open the project
+      # locally, so this output is our only structural read of it.
+      - name: List project targets & schemes
+        run: xcodebuild -list -project "$XCODE_PROJECT"
+
+      # Resolve a concrete, currently-installed simulator instead of hardcoding
+      # a device name. Hardcoding "iPhone 16" breaks the moment the runner image
+      # changes its preinstalled device set, and the resulting xcodebuild error
+      # ("Unable to find a destination...") is noisy and easy to misdiagnose.
+      # We pin by UDID, which removes all name/OS ambiguity.
+      - name: Resolve iOS Simulator destination
+        id: sim
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available
+
+          xcrun simctl list devices available --json > "$RUNNER_TEMP/devices.json"
+
+          cat > "$RUNNER_TEMP/pick_sim.py" <<'PY'
+          import json, re, sys
+
+          with open(sys.argv[1]) as fh:
+              data = json.load(fh)
+
+          # Preference order: the device families we actually care about, best first.
+          preferred = [
+              "iPhone 16 Pro", "iPhone 16", "iPhone 16e",
+              "iPhone 17 Pro", "iPhone 17",
+              "iPhone 15 Pro", "iPhone 15",
+          ]
+
+          def runtime_key(runtime):
+              # com.apple.CoreSimulator.SimRuntime.iOS-18-4 -> (18, 4)
+              tail = runtime.split("iOS-")[-1] if "iOS-" in runtime else ""
+              nums = tuple(int(n) for n in re.findall(r"\d+", tail))
+              return nums or (0,)
+
+          candidates = []
+          for runtime, devices in data.get("devices", {}).items():
+              if "iOS" not in runtime:
+                  continue
+              for dev in devices:
+                  if not dev.get("isAvailable", False):
+                      continue
+                  name = dev.get("name", "")
+                  if not name.startswith("iPhone"):
+                      continue
+                  rank = preferred.index(name) if name in preferred else len(preferred)
+                  # Negate the runtime tuple so the newest iOS sorts first.
+                  newest = tuple(-n for n in runtime_key(runtime))
+                  candidates.append((rank, newest, name, dev["udid"], runtime))
+
+          if not candidates:
+              sys.stderr.write("No available iPhone simulator found on this runner.\n")
+              sys.exit(1)
+
+          candidates.sort(key=lambda c: (c[0], c[1], c[2]))
+          _, _, name, udid, runtime = candidates[0]
+          sys.stderr.write("Selected simulator: %s (%s) %s\n" % (name, runtime, udid))
+          print(udid)
+          PY
+
+          if ! UDID="$(python3 "$RUNNER_TEMP/pick_sim.py" "$RUNNER_TEMP/devices.json")" || [ -z "$UDID" ]; then
+            echo "::error::Could not resolve an available iOS Simulator on this runner. See the simctl listing above."
+            exit 1
+          fi
+          echo "destination=platform=iOS Simulator,id=$UDID" >> "$GITHUB_OUTPUT"
+          echo "Using destination: platform=iOS Simulator,id=$UDID"
+
+      # Optional log formatter. Installed best-effort: if Homebrew is having a
+      # bad day, we still build - we just get raw xcodebuild output.
+      - name: Install xcbeautify (best effort)
+        continue-on-error: true
+        run: brew install xcbeautify
+
+      # No signing credentials live in this repo and DEVELOPMENT_TEAM is
+      # deliberately unset, so signing is switched off entirely. Simulator
+      # builds do not need a signed binary; leaving signing on would fail with
+      # "No signing certificate" rather than telling us about our actual code.
+      - name: Build for simulator
+        run: |
+          set -euo pipefail
+          run_xcodebuild() {
+            xcodebuild build \
+              -project "$XCODE_PROJECT" \
+              -scheme "$XCODE_SCHEME" \
+              -destination '${{ steps.sim.outputs.destination }}' \
+              -configuration Debug \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              CODE_SIGN_ENTITLEMENTS="" \
+              ENABLE_BITCODE=NO
+          }
+          # pipefail is mandatory: without it the formatter's exit code (always 0)
+          # masks a failed compile and CI reports a green build that never built.
+          if command -v xcbeautify >/dev/null 2>&1; then
+            run_xcodebuild | xcbeautify
+          else
+            run_xcodebuild
+          fi
+
+      - name: Run unit tests
+        run: |
+          set -euo pipefail
+          rm -rf "$RESULT_BUNDLE"
+          run_xcodebuild_test() {
+            xcodebuild test \
+              -project "$XCODE_PROJECT" \
+              -scheme "$XCODE_SCHEME" \
+              -destination '${{ steps.sim.outputs.destination }}' \
+              -configuration Debug \
+              -enableCodeCoverage YES \
+              -resultBundlePath "$RESULT_BUNDLE" \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              CODE_SIGN_ENTITLEMENTS="" \
+              ENABLE_BITCODE=NO
+          }
+          if command -v xcbeautify >/dev/null 2>&1; then
+            run_xcodebuild_test | xcbeautify
+          else
+            run_xcodebuild_test
+          fi
+
+      # Surfaces the coverage number on the run's summary page so we never have
+      # to download an artifact just to read one percentage. Never fails the
+      # build: coverage reporting is diagnostics, not a gate.
+      - name: Coverage summary
+        if: always()
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          {
+            echo "## Code coverage"
+            echo
+            if [ -d "$RESULT_BUNDLE" ]; then
+              echo '```'
+              # Xcode 13.3+ changed xccov's default report format; --legacy is
+              # required on some versions. Try modern first, then fall back.
+              if ! xcrun xccov view --report --only-targets "$RESULT_BUNDLE" 2>/dev/null; then
+                xcrun xccov view --report --only-targets --legacy "$RESULT_BUNDLE" 2>&1 \
+                  || echo "(xccov could not read the result bundle)"
+              fi
+              echo '```'
+            else
+              echo "_No result bundle produced - the test step failed before writing \`$RESULT_BUNDLE\`._"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The .xcresult bundle contains full test logs, failure diffs, and
+      # coverage data. It is the ONLY way we can post-mortem a failure we
+      # cannot reproduce on Linux, so upload it on success and failure alike.
+      # Tarred first: .xcresult is a bundle full of symlinks, which
+      # upload-artifact flattens/loses when given the directory directly.
+      - name: Package result bundle
+        if: always()
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          if [ -d "$RESULT_BUNDLE" ]; then
+            tar -czf TestResults.xcresult.tar.gz "$RESULT_BUNDLE"
+            ls -lh TestResults.xcresult.tar.gz
+          else
+            echo "No $RESULT_BUNDLE to package."
+          fi
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TestResults-${{ github.run_number }}
+          path: TestResults.xcresult.tar.gz
+          retention-days: 7
+          if-no-files-found: warn

@@ -1,0 +1,325 @@
+# =============================================================================
+# TestFlight delivery - MANUAL, AND INERT UNTIL YOU ADD SECRETS.
+#
+# On a fresh clone this workflow runs, prints what is missing, and exits
+# successfully without touching Xcode. It only does real work once every
+# secret below exists. Nothing here contains credentials, a team ID, or a
+# bundle identifier - you supply all of it.
+#
+# -----------------------------------------------------------------------------
+# REQUIRED REPOSITORY SECRETS
+#   Settings -> Secrets and variables -> Actions -> New repository secret
+# -----------------------------------------------------------------------------
+#
+#   APP_STORE_CONNECT_KEY_ID
+#       The 10-character Key ID of an App Store Connect API key.
+#       App Store Connect -> Users and Access -> Integrations -> App Store
+#       Connect API -> Team Keys. Create a key with the "App Manager" role.
+#       The Key ID is shown in the table next to the key.
+#
+#   APP_STORE_CONNECT_ISSUER_ID
+#       The UUID shown above the key table on that same Team Keys page
+#       ("Issuer ID"). One per team; the same value for all of your keys.
+#
+#   APP_STORE_CONNECT_PRIVATE_KEY
+#       The full contents of the AuthKey_<KEY_ID>.p8 file you downloaded when
+#       creating the key, including the
+#       -----BEGIN PRIVATE KEY----- / -----END PRIVATE KEY----- lines.
+#       Apple lets you download it exactly ONCE - if you lost it, revoke the
+#       key and make a new one. Paste it as multi-line text.
+#
+#   DEVELOPMENT_TEAM
+#       Your 10-character Apple Developer Team ID.
+#       developer.apple.com -> Account -> Membership details -> Team ID
+#       (also visible in Xcode's signing settings).
+#
+# OPTIONAL:
+#   Set the repository variable IOS_BUNDLE_ID (Settings -> Variables) if the
+#   bundle identifier committed in the project is not the one registered in
+#   App Store Connect. Better: fix it in the project itself.
+#
+# -----------------------------------------------------------------------------
+# BEFORE THIS CAN EVER SUCCEED - manual, one-time, outside CI
+# -----------------------------------------------------------------------------
+#   1. A 1024x1024 PNG app icon is MANDATORY. App Store Connect rejects any
+#      upload whose asset catalog has no marketing icon. This repo ships an
+#      AppIcon.appiconset containing only a Contents.json and NO images, so
+#      the first upload WILL be rejected until you add one at
+#      Baseline/Resources/Assets.xcassets/AppIcon.appiconset/.
+#   2. PRODUCT_BUNDLE_IDENTIFIER must be changed off the com.example.baseline
+#      placeholder and registered as an App ID, with an app record created in
+#      App Store Connect.
+#   3. DEVELOPMENT_TEAM is deliberately unset in the committed project. The
+#      archive step below injects it from the secret; signing assets are
+#      fetched by Xcode via -allowProvisioningUpdates using the API key, so
+#      no certificate or provisioning profile is stored in this repo.
+# =============================================================================
+
+name: TestFlight
+
+on:
+  # Primary (and intended) entry point.
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Archive and export, but do not upload to TestFlight"
+        type: boolean
+        default: false
+  # Convenience only - still a graceful no-op without secrets.
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: testflight-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  testflight:
+    name: Archive & upload to TestFlight
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      XCODE_PROJECT: Baseline.xcodeproj
+      XCODE_SCHEME: Baseline
+      # TestFlight refuses a build number it has already seen for a given
+      # marketing version. run_number is monotonic per workflow, so this
+      # removes the single most common cause of a rejected upload.
+      BUILD_NUMBER: ${{ github.run_number }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # The `secrets` context cannot be used in a job-level `if:`, so the guard
+      # is a first step that maps secrets into env and publishes a flag. Every
+      # later step is conditioned on that flag, and the job still exits 0 -
+      # a fresh clone gets a clear explanation, not a confusing red X.
+      - name: Preflight - are delivery secrets configured?
+        id: preflight
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          TEAM_ID: ${{ secrets.DEVELOPMENT_TEAM }}
+        run: |
+          # Plain strings, not bash arrays: macOS runners still ship bash 3.2,
+          # where an empty array under `set -u` is an unbound-variable error.
+          set -uo pipefail
+          missing=""
+          [ -n "${KEY_ID:-}" ]      || missing="$missing APP_STORE_CONNECT_KEY_ID"
+          [ -n "${ISSUER_ID:-}" ]   || missing="$missing APP_STORE_CONNECT_ISSUER_ID"
+          [ -n "${PRIVATE_KEY:-}" ] || missing="$missing APP_STORE_CONNECT_PRIVATE_KEY"
+          [ -n "${TEAM_ID:-}" ]     || missing="$missing DEVELOPMENT_TEAM"
+
+          if [ -z "$missing" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "## TestFlight delivery"
+              echo
+              echo "All required secrets are present. Build number: \`$BUILD_NUMBER\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+          {
+            echo "## TestFlight delivery skipped"
+            echo
+            echo "This workflow is inert until the Apple Developer credentials are configured."
+            echo
+            echo "Missing repository secrets:"
+            for name in $missing; do echo "- \`$name\`"; done
+            echo
+            echo "See the comment block at the top of \`.github/workflows/testflight.yml\` for where to obtain each value."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice::TestFlight upload skipped - missing secrets:$missing"
+
+      - name: Select Xcode
+        if: steps.preflight.outputs.ready == 'true'
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Toolchain diagnostics
+        if: steps.preflight.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild -list -project "$XCODE_PROJECT"
+
+      # altool and xcodebuild both look for AuthKey_<KEY_ID>.p8 in
+      # ~/.appstoreconnect/private_keys (among a few other well-known paths).
+      # Writing it there once lets every later tool find it.
+      - name: Import App Store Connect API key
+        if: steps.preflight.outputs.ready == 'true'
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          KEY_DIR="$HOME/.appstoreconnect/private_keys"
+          mkdir -p "$KEY_DIR"
+          printf '%s\n' "$PRIVATE_KEY" > "$KEY_DIR/AuthKey_${KEY_ID}.p8"
+          chmod 600 "$KEY_DIR/AuthKey_${KEY_ID}.p8"
+          # Never print the key. Confirm shape only.
+          if ! grep -q "BEGIN PRIVATE KEY" "$KEY_DIR/AuthKey_${KEY_ID}.p8"; then
+            echo "::error::APP_STORE_CONNECT_PRIVATE_KEY does not look like a PEM .p8 key (missing BEGIN PRIVATE KEY header)."
+            exit 1
+          fi
+          echo "ASC_KEY_PATH=$KEY_DIR/AuthKey_${KEY_ID}.p8" >> "$GITHUB_ENV"
+
+      # Device archive, real signing. -allowProvisioningUpdates plus the API
+      # key lets Xcode create/download the distribution profile on the runner,
+      # so no .p12 or .mobileprovision is committed anywhere.
+      - name: Archive
+        if: steps.preflight.outputs.ready == 'true'
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          TEAM_ID: ${{ secrets.DEVELOPMENT_TEAM }}
+          BUNDLE_ID_OVERRIDE: ${{ vars.IOS_BUNDLE_ID }}
+        run: |
+          set -euo pipefail
+          ARCHIVE_PATH="$RUNNER_TEMP/Baseline.xcarchive"
+          echo "ARCHIVE_PATH=$ARCHIVE_PATH" >> "$GITHUB_ENV"
+
+          # Unquoted on purpose so an empty value contributes zero arguments;
+          # bundle identifiers cannot contain whitespace, so word splitting is
+          # safe here. (Avoids bash 3.2's empty-array-under-`set -u` trap.)
+          BUNDLE_SETTING=""
+          if [ -n "${BUNDLE_ID_OVERRIDE:-}" ]; then
+            BUNDLE_SETTING="PRODUCT_BUNDLE_IDENTIFIER=$BUNDLE_ID_OVERRIDE"
+          fi
+
+          # shellcheck disable=SC2086
+          xcodebuild archive \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$ARCHIVE_PATH" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER_ID" \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            $BUNDLE_SETTING
+
+      # Generated at runtime in RUNNER_TEMP rather than committed: it embeds
+      # the team ID, which stays in secrets.
+      - name: Write ExportOptions.plist
+        if: steps.preflight.outputs.ready == 'true'
+        env:
+          TEAM_ID: ${{ secrets.DEVELOPMENT_TEAM }}
+        run: |
+          set -euo pipefail
+          PLIST="$RUNNER_TEMP/ExportOptions.plist"
+          cat > "$PLIST" <<PLISTEOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>teamID</key>
+            <string>${TEAM_ID}</string>
+            <key>destination</key>
+            <string>export</string>
+            <key>signingStyle</key>
+            <string>automatic</string>
+            <key>uploadSymbols</key>
+            <true/>
+            <key>manageAppVersionAndBuildNumber</key>
+            <false/>
+          </dict>
+          </plist>
+          PLISTEOF
+          plutil -lint "$PLIST"
+          echo "EXPORT_OPTIONS=$PLIST" >> "$GITHUB_ENV"
+
+      - name: Export .ipa
+        if: steps.preflight.outputs.ready == 'true'
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          EXPORT_DIR="$RUNNER_TEMP/export"
+          mkdir -p "$EXPORT_DIR"
+          echo "EXPORT_DIR=$EXPORT_DIR" >> "$GITHUB_ENV"
+
+          xcodebuild -exportArchive \
+            -archivePath "$ARCHIVE_PATH" \
+            -exportOptionsPlist "$EXPORT_OPTIONS" \
+            -exportPath "$EXPORT_DIR" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER_ID"
+
+          ls -lh "$EXPORT_DIR"
+
+      - name: Validate .ipa before upload
+        if: steps.preflight.outputs.ready == 'true'
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          IPA="$(find "$EXPORT_DIR" -maxdepth 1 -name '*.ipa' | head -n 1)"
+          if [ -z "$IPA" ]; then
+            echo "::error::No .ipa produced by -exportArchive."
+            exit 1
+          fi
+          echo "IPA_PATH=$IPA" >> "$GITHUB_ENV"
+          # Catches the missing-1024x1024-icon rejection here rather than after
+          # a full upload.
+          xcrun altool --validate-app \
+            --type ios \
+            --file "$IPA" \
+            --apiKey "$KEY_ID" \
+            --apiIssuer "$ISSUER_ID"
+
+      - name: Upload to TestFlight
+        if: steps.preflight.outputs.ready == 'true' && github.event.inputs.dry_run != 'true'
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          xcrun altool --upload-app \
+            --type ios \
+            --file "$IPA_PATH" \
+            --apiKey "$KEY_ID" \
+            --apiIssuer "$ISSUER_ID"
+          {
+            echo
+            echo "Uploaded build \`$BUILD_NUMBER\` to TestFlight. Processing in App Store Connect takes a few minutes."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Dry run notice
+        if: steps.preflight.outputs.ready == 'true' && github.event.inputs.dry_run == 'true'
+        run: echo "::notice::dry_run was set - archived, exported and validated, but did not upload."
+
+      # Keep the .ipa so a rejected or misbehaving build can be inspected
+      # without re-running the whole archive.
+      - name: Upload .ipa artifact
+        if: always() && steps.preflight.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Baseline-ipa-${{ github.run_number }}
+          # Literal path, not ${{ env.EXPORT_DIR }}: if the archive step failed,
+          # that env var is unset and the glob would resolve to "/*.ipa".
+          path: ${{ runner.temp }}/export/*.ipa
+          retention-days: 7
+          if-no-files-found: warn
+
+      # Secrets on disk outlive the step that wrote them, so remove the key
+      # explicitly even when an earlier step failed.
+      - name: Remove API key from runner
+        if: always()
+        run: rm -rf "$HOME/.appstoreconnect/private_keys"
