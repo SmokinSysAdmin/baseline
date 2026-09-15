@@ -113,6 +113,36 @@ enum IconCatalog {
         ])
     ]
 
+    // MARK: - Account groups (what an account picker shows)
+
+    /// Icons for accounts and payment methods, kept apart from
+    /// ``categoryGroups`` so that an account picker offers wallets and banks
+    /// rather than groceries and pets.
+    ///
+    /// `banknote.fill` leads the list deliberately: it is the default
+    /// `symbolName` on every new account record, so if it were missing here
+    /// the seeded account would render as a question mark.
+    static let accountGroups: [IconGroup] = [
+        IconGroup(title: "Cash & cards", icons: [
+            IconOption("banknote.fill", "Cash"),
+            IconOption("creditcard.fill", "Credit card"),
+            IconOption("wallet.pass.fill", "Wallet"),
+            IconOption("giftcard.fill", "Gift card")
+        ]),
+        IconGroup(title: "Banking", icons: [
+            IconOption("building.columns.fill", "Bank account"),
+            IconOption("lock.fill", "Savings vault"),
+            IconOption("chart.line.uptrend.xyaxis", "Investments"),
+            IconOption("case.fill", "Business")
+        ]),
+        IconGroup(title: "Currencies", icons: [
+            IconOption("dollarsign.circle.fill", "Dollar"),
+            IconOption("eurosign.circle.fill", "Euro"),
+            IconOption("sterlingsign.circle.fill", "Pound"),
+            IconOption("bag.fill", "Store credit")
+        ])
+    ]
+
     /// Symbols the app chrome uses.  Not offered in pickers, but still valid
     /// input to ``resolved(_:)`` so that toolbars and empty states are not
     /// rewritten as question marks.
@@ -143,9 +173,13 @@ enum IconCatalog {
     /// Every category icon, flattened, in group order.
     static let allCategoryIcons: [IconOption] = categoryGroups.flatMap { $0.icons }
 
+    /// Every account icon, flattened, in group order.
+    static let allAccountIcons: [IconOption] = accountGroups.flatMap { $0.icons }
+
     /// Every name this catalog vouches for.
     static let knownSymbolNames: Set<String> = {
         var names = Set(allCategoryIcons.map { $0.symbolName })
+        names.formUnion(allAccountIcons.map { $0.symbolName })
         names.formUnion(utilitySymbolNames)
         return names
     }()
@@ -162,7 +196,13 @@ enum IconCatalog {
     }
 
     /// The display name for a known symbol, or `nil`.
+    ///
+    /// Category icons win where a symbol appears in both lists, so an existing
+    /// caller asking about a category symbol keeps the answer it always got.
     static func displayName(for symbolName: String) -> String? {
-        allCategoryIcons.first { $0.symbolName == symbolName }?.displayName
+        if let category = allCategoryIcons.first(where: { $0.symbolName == symbolName }) {
+            return category.displayName
+        }
+        return allAccountIcons.first { $0.symbolName == symbolName }?.displayName
     }
 }
