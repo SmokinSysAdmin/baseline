@@ -1,0 +1,433 @@
+import SwiftData
+import XCTest
+@testable import Baseline
+
+/// Behavioural tests for ``TransactionEditorViewModel``.
+///
+/// The repositories are hand-built arrays — the view model only reads
+/// `unarchived()`, so "an archived category" or "a repository that fails" is a
+/// one-line scenario. `TransactionService` is the **real** one on an in-memory
+/// `ModelContainer`: the point of the save tests is that the draft this type
+/// assembles is one the service actually accepts, which a stub could not show.
+///
+/// Every expectation is hand-derived — amounts as the minor-unit count those keys
+/// produce (`1 2 5 0` → 1250 → $12.50), dates as fixed literals, `now` injected —
+/// so nothing here depends on when it runs.
+@MainActor
+final class TransactionEditorViewModelTests: XCTestCase {
+
+    // MARK: - Fixture identifiers
+
+    private let accountID = UUID()
+    private let cardAccountID = UUID()
+    private let groceriesID = UUID()
+    private let salaryID = UUID()
+    private let transfersID = UUID()
+    private let archivedID = UUID()
+
+    /// The instant every view model under test is opened at: 14 March 2025, 09:00
+    /// UTC. Well inside the validator's date window in both directions.
+    private let referenceNow = TestCalendar.date(2025, 3, 14, hour: 9)
+
+    // MARK: - Fresh draft
+
+    func testFreshDraftIsInvalidBecauseTheAmountIsZero() throws {
+        let fixture = try makeFixture()
+        let viewModel = fixture.viewModel
+
+        XCTAssertEqual(viewModel.draft.amount, Money.zero)
+        XCTAssertEqual(viewModel.draft.kind, .expense)
+        XCTAssertEqual(viewModel.intent, .create)
+        XCTAssertFalse(viewModel.canSave)
+        XCTAssertTrue(viewModel.validationErrors.contains(.nonPositiveAmount))
+        XCTAssertNil(
+            viewModel.amountErrorMessage,
+            "an untouched form must not accuse the user of anything yet"
+        )
+    }
+
+    // MARK: - Keypad
+
+    func testTypedDigitsProduceTheExpectedAmount() throws {
+        let fixture = try makeFixture()
+        let viewModel = fixture.viewModel
+
+        for digit in [1, 2, 5, 0] {
+            viewModel.appendDigit(digit)
+        }
+
+        // Four keys, each shifting the previous digits one place left: 1250
+        // minor units, which is $12.50 at Money.scale == 2.
+        XCTAssertEqual(viewModel.draft.amount, Money(minorUnits: 1_250))
+        XCTAssertEqual(viewModel.buffer.digits, "1250")
+    }
+
+    func testDeletingADigitShrinksTheAmountFromTheRight() throws {
+        let fixture = try makeFixture()
+        let viewModel = fixture.viewModel
+
+        for digit in [1, 2, 5, 0] {
+            viewModel.appendDigit(digit)
+        }
+        viewModel.deleteDigit()
+
+        XCTAssertEqual(viewModel.draft.amount, Money(minorUnits: 125))
+
+        viewModel.clearAmount()
+
+        XCTAssertEqual(viewModel.draft.amount, Money.zero)
+        XCTAssertTrue(viewModel.buffer.digits.isEmpty)
+    }
+
+    // MARK: - canSave
+
+    func testCanSaveBecomesTrueOnceAmountAccountAndCategoryAreChosen() throws {
+        let fixture = try makeFixture()
+        let viewModel = fixture.viewModel
+        viewModel.loadReferenceData()
+
+        viewModel.appendDigit(9)
+        viewModel.appendDigit(9)
+        XCTAssertFalse(viewModel.canSave, "an amount alone is not a transaction")
+
+        viewModel.select(accountID: accountID)
+        XCTAssertFalse(viewModel.canSave)
+
+        viewModel.select(categoryID: groceriesID)
+
+        XCTAssertTrue(viewModel.canSave)
+        XCTAssertEqual(viewModel.validationErrors, [])
+        XCTAssertEqual(viewModel.draft.amount, Money(minorUnits: 99))
+    }
+
+    func testMissingAccountAndCategoryBothSurfaceAsFieldMessages() throws {
+        let fixture = try makeFixture()
+        let viewModel = fixture.viewModel
+        viewModel.loadReferenceData()
+
+        viewModel.appendDigit(5)
+
+        XCTAssertEqual(viewModel.accountErrorMessage, ValidationError.missingAccount.message)
+        XCTAssertEqual(viewModel.categoryErrorMessage, ValidationError.missingCategory.message)
+        XCTAssertTrue(viewModel.validationErrors.contains(.missingAccount))
+        XCTAssertTrue(viewModel.validationErrors.contains(.missingCategory))
+        XCTAssertNil(viewModel.amountErrorMessage, "five cents is a positive amount")
+    }
+
+    // MARK: - The category/kind invariant
+
+    func testChangingKindToIncomeClearsAnExpenseOnlyCategory() throws {
+        let fixture = try makeFixture()
+        let viewModel = fixture.viewModel
+        viewModel.loadReferenceData()
+        viewModel.select(categoryID: groceriesID)
+
+        viewModel.kind = .income
+
+        XCTAssertNil(
+            viewModel.draft.categoryID,
+            "an expense-only category must not survive a flip to income"
+        )
+        XCTAssertEqual(viewModel.draft.kind, .income)
+        XCTAssertEqual(
+            viewModel.selectableCategories.map { $0.id },
+            [transfersID, salaryID],
+            "income may be tagged by both-direction and income-only categories, in sort order"
+        )
+    }
+
+    func testCategoryThatAllowsBothDirectionsSurvivesAKindChange() throws {
+        let fixture = try makeFixture()
+        let viewModel = fixture.viewModel
+        viewModel.loadReferenceData()
+        viewModel.select(categoryID: transfersID)
+
+        viewModel.kind = .income
+
+        XCTAssertEqual(viewModel.draft.categoryID, transfersID)
+        XCTAssertFalse(viewModel.validationErrors.contains(.categoryKindMismatch))
+    }
+
+    func testSelectableCategoriesExcludeArchivedAndWrongDirectionEntries() throws {
+        let fixture = try makeFixture()
+        let viewModel = fixture.viewModel
+        viewModel.loadReferenceData()
+
+        let selectable = viewModel.selectableCategories.map { $0.id }
+
+        XCTAssertEqual(selectable, [groceriesID, transfersID])
+        XCTAssertFalse(selectable.contains(archivedID), "archived categories are never offered")
+        XCTAssertFalse(selectable.contains(salaryID), "an income category cannot tag an expense")
+    }
+
+    // MARK: - Editing an existing entry
+
+    func testEditingAnExistingSnapshotPrePopulatesTheDraft() throws {
+        let existing = SnapshotFixtures.makeTransaction(
+            amount: Money(minorUnits: 4_285),
+            kind: .expense,
+            date: TestCalendar.date(2025, 3, 10),
+            note: "weekly shop",
+            payee: "Corner Market",
+            accountID: accountID,
+            categoryID: groceriesID
+        )
+        let fixture = try makeFixture(existing: existing)
+        let viewModel = fixture.viewModel
+        viewModel.loadReferenceData()
+
+        XCTAssertEqual(viewModel.intent, .edit(existing.id))
+        XCTAssertTrue(viewModel.isEditingExistingEntry)
+        XCTAssertEqual(viewModel.title, "Edit entry")
+        XCTAssertEqual(viewModel.draft.amount, Money(minorUnits: 4_285))
+        XCTAssertEqual(viewModel.draft.kind, .expense)
+        XCTAssertEqual(viewModel.draft.date, TestCalendar.date(2025, 3, 10))
+        XCTAssertEqual(viewModel.draft.payee, "Corner Market")
+        XCTAssertEqual(viewModel.draft.note, "weekly shop")
+        XCTAssertEqual(viewModel.draft.accountID, accountID)
+        XCTAssertEqual(viewModel.draft.categoryID, groceriesID)
+        XCTAssertTrue(viewModel.canSave)
+
+        // The buffer is seeded, not empty: backspacing an amount that was loaded
+        // has to behave exactly like backspacing one just typed.
+        XCTAssertEqual(viewModel.buffer.digits, "4285")
+        viewModel.deleteDigit()
+        XCTAssertEqual(viewModel.draft.amount, Money(minorUnits: 428))
+    }
+
+    // MARK: - Saving
+
+    func testSaveCreatesTheTransactionAndReportsSuccess() throws {
+        let fixture = try makeFixture()
+        let viewModel = fixture.viewModel
+        viewModel.loadReferenceData()
+
+        for digit in [4, 2, 8, 5] {
+            viewModel.appendDigit(digit)
+        }
+        viewModel.select(accountID: accountID)
+        viewModel.select(categoryID: groceriesID)
+        viewModel.payee = "Corner Market"
+
+        XCTAssertTrue(viewModel.save())
+        XCTAssertNil(viewModel.errorMessage)
+
+        let stored = try fixture.transactionRepository.all()
+        XCTAssertEqual(stored.count, 1)
+        XCTAssertEqual(stored.first?.amount, Money(minorUnits: 4_285))
+        XCTAssertEqual(stored.first?.kind, .expense)
+        XCTAssertEqual(stored.first?.payee, "Corner Market")
+        XCTAssertEqual(stored.first?.accountID, accountID)
+        XCTAssertEqual(stored.first?.categoryID, groceriesID)
+    }
+
+    func testSaveRefusesAnInvalidDraftAndWritesNothing() throws {
+        let fixture = try makeFixture()
+        let viewModel = fixture.viewModel
+        viewModel.loadReferenceData()
+        viewModel.appendDigit(7)
+
+        XCTAssertFalse(viewModel.save())
+        XCTAssertEqual(
+            viewModel.errorMessage,
+            ServiceError.validationFailed([.missingAccount]).message,
+            "the banner gets the generic validation sentence; the fields carry the specifics"
+        )
+        let stored = try fixture.transactionRepository.all()
+        XCTAssertTrue(stored.isEmpty, "a refused save must leave no partial record behind")
+    }
+
+    func testSaveAppliesAnEditToTheExistingRecordRatherThanAddingOne() throws {
+        let fixture = try makeFixture()
+        let createdID = try fixture.transactionService.create(
+            TransactionDraft(
+                amount: Money(minorUnits: 1_000),
+                kind: .expense,
+                date: referenceNow,
+                payee: "Bakery",
+                accountID: accountID,
+                categoryID: groceriesID
+            ),
+            now: referenceNow
+        )
+
+        let found = try fixture.transactionRepository.byID(createdID)
+        let saved = try XCTUnwrap(found)
+        let editor = makeViewModel(existing: saved, fixture: fixture)
+        editor.loadReferenceData()
+        editor.appendDigit(5)
+
+        XCTAssertTrue(editor.save())
+
+        let stored = try fixture.transactionRepository.all()
+        XCTAssertEqual(stored.count, 1, "an edit must not create a second row")
+        // "1000" with a 5 appended is "10005" minor units: $100.05.
+        XCTAssertEqual(stored.first?.amount, Money(minorUnits: 10_005))
+        XCTAssertEqual(stored.first?.id, createdID)
+    }
+
+    // MARK: - Failure reporting
+
+    func testAFailingRepositoryIsReportedRatherThanSwallowed() throws {
+        let failure = ServiceError.fetchFailed(operation: "test", underlying: TestFailure.expected)
+        let fixture = try makeFixture(categoryError: failure)
+        let viewModel = fixture.viewModel
+
+        viewModel.loadReferenceData()
+
+        XCTAssertEqual(viewModel.errorMessage, failure.message)
+        XCTAssertTrue(viewModel.selectableCategories.isEmpty)
+
+        viewModel.dismissError()
+        XCTAssertNil(viewModel.errorMessage)
+    }
+
+    // MARK: - Fixture
+
+    /// Everything one test needs, kept together because the container has to stay
+    /// alive for its `mainContext` to remain usable.
+    private struct Fixture {
+        let container: ModelContainer
+        let transactionService: TransactionService
+        let transactionRepository: any TransactionRepository
+        let accounts: FakeAccountRepository
+        let categories: FakeCategoryRepository
+        let viewModel: TransactionEditorViewModel
+    }
+
+    /// Builds an in-memory store holding two accounts and four categories, the
+    /// matching repository doubles, and a view model wired to all of it.
+    ///
+    /// The records are inserted as well as the snapshots because
+    /// `TransactionService` resolves `draft.accountID` / `draft.categoryID` against
+    /// the store and throws `notFound` for an id it cannot see — so a save test
+    /// needs both halves to agree.
+    private func makeFixture(
+        existing: TransactionSnapshot? = nil,
+        categoryError: Error? = nil
+    ) throws -> Fixture {
+        let container = try ModelContainerFactory.makeInMemoryContainer()
+        let context = container.mainContext
+
+        let accountSnapshots = [
+            SnapshotFixtures.makeAccount(id: accountID, name: "Everyday", kind: .cash, sortIndex: 0),
+            SnapshotFixtures.makeAccount(id: cardAccountID, name: "Visa", kind: .card, sortIndex: 1)
+        ]
+        let categorySnapshots = [
+            SnapshotFixtures.makeCategory(id: groceriesID, name: "Groceries", kind: .expense, sortIndex: 0),
+            SnapshotFixtures.makeCategory(id: transfersID, name: "Transfers", kind: .both, sortIndex: 1),
+            SnapshotFixtures.makeCategory(id: salaryID, name: "Salary", kind: .income, sortIndex: 2),
+            SnapshotFixtures.makeCategory(id: archivedID, name: "Old habit", kind: .expense, sortIndex: 3, isArchived: true)
+        ]
+
+        for account in accountSnapshots {
+            context.insert(
+                AccountRecord(
+                    id: account.id,
+                    name: account.name,
+                    kindRaw: account.kind.rawValue,
+                    currencyCode: account.currencyCode
+                )
+            )
+        }
+        for category in categorySnapshots {
+            context.insert(
+                CategoryRecord(
+                    id: category.id,
+                    name: category.name,
+                    kindRaw: category.kind.rawValue,
+                    isArchived: category.isArchived
+                )
+            )
+        }
+        try context.save()
+
+        let accounts = FakeAccountRepository(snapshots: accountSnapshots)
+        let categories = FakeCategoryRepository(snapshots: categorySnapshots, error: categoryError)
+        let service = TransactionService(context: context)
+
+        return Fixture(
+            container: container,
+            transactionService: service,
+            transactionRepository: SwiftDataTransactionRepository(context: context),
+            accounts: accounts,
+            categories: categories,
+            viewModel: TransactionEditorViewModel(
+                existing: existing,
+                transactionService: service,
+                accounts: accounts,
+                categories: categories,
+                now: referenceNow,
+                calendar: TestCalendar.utc
+            )
+        )
+    }
+
+    /// A second view model over an existing fixture, for the edit-after-create
+    /// test.
+    private func makeViewModel(
+        existing: TransactionSnapshot,
+        fixture: Fixture
+    ) -> TransactionEditorViewModel {
+        TransactionEditorViewModel(
+            existing: existing,
+            transactionService: fixture.transactionService,
+            accounts: fixture.accounts,
+            categories: fixture.categories,
+            now: referenceNow,
+            calendar: TestCalendar.utc
+        )
+    }
+}
+
+/// A stand-in underlying error, so a wrapped `ServiceError` can be built without
+/// borrowing an unrelated real one.
+private enum TestFailure: Error {
+    case expected
+}
+
+/// Array-backed ``AccountRepository``, optionally failing.
+@MainActor
+private final class FakeAccountRepository: AccountRepository {
+    private let snapshots: [AccountSnapshot]
+    private let error: Error?
+
+    init(snapshots: [AccountSnapshot], error: Error? = nil) {
+        self.snapshots = snapshots
+        self.error = error
+    }
+
+    func all() throws -> [AccountSnapshot] { try resolved() }
+    func unarchived() throws -> [AccountSnapshot] { try resolved().filter { !$0.isArchived } }
+    func byID(_ id: UUID) throws -> AccountSnapshot? { try resolved().first { $0.id == id } }
+
+    private func resolved() throws -> [AccountSnapshot] {
+        if let error { throw error }
+        return snapshots
+    }
+}
+
+/// Array-backed ``CategoryRepository``, optionally failing.
+///
+/// Note what it does *not* do: filter by kind. That rule belongs to
+/// `CategoryKind.allows(_:)` applied in the view model, and a double that applied
+/// it here would hide a missing filter rather than expose one.
+@MainActor
+private final class FakeCategoryRepository: CategoryRepository {
+    private let snapshots: [CategorySnapshot]
+    private let error: Error?
+
+    init(snapshots: [CategorySnapshot], error: Error? = nil) {
+        self.snapshots = snapshots
+        self.error = error
+    }
+
+    func all() throws -> [CategorySnapshot] { try resolved() }
+    func unarchived() throws -> [CategorySnapshot] { try resolved().filter { !$0.isArchived } }
+    func byID(_ id: UUID) throws -> CategorySnapshot? { try resolved().first { $0.id == id } }
+
+    private func resolved() throws -> [CategorySnapshot] {
+        if let error { throw error }
+        return snapshots
+    }
+}
