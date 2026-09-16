@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import XCTest
 @testable import Baseline
 
@@ -20,6 +21,15 @@ import XCTest
 ///
 /// Every calendar is injected from ``TestCalendar`` so the week-start footnote does
 /// not depend on the CI runner's locale.
+///
+/// ## Why ``AppEnvironment``'s two mirrors are tested here
+///
+/// The theme control does **not** bind to ``SettingsViewModel/appearance`` and the
+/// balance switch binds to no view model at all: both go through ``AppEnvironment``,
+/// where the *observable* copy of each preference lives. `@Observable` can only track
+/// stored state, so a pass-through to the store registers no dependency, and a control
+/// bound to one moves its own knob while the screen behind it keeps the old value.
+/// Those mirrors are part of this feature's contract, so the assertions belong here.
 @MainActor
 final class SettingsViewModelTests: XCTestCase {
 
@@ -296,5 +306,95 @@ final class SettingsViewModelTests: XCTestCase {
         XCTAssertEqual(SettingsViewModel.itemCountLabel(0, singular: "account", plural: "accounts"), "No accounts")
         XCTAssertEqual(SettingsViewModel.itemCountLabel(1, singular: "account", plural: "accounts"), "1 account")
         XCTAssertEqual(SettingsViewModel.itemCountLabel(4, singular: "account", plural: "accounts"), "4 accounts")
+    }
+
+    // MARK: - AppEnvironment mirrors
+
+    func testTheAppearanceMirrorIsSeededFromTheStoreAtInit() throws {
+        let fixture = try makeEnvironmentFixture(appearance: .light)
+
+        XCTAssertEqual(
+            fixture.environment.appearance, .light,
+            "an unseeded mirror would open the app in the fallback scheme and only honour the stored one after the user touched the control"
+        )
+    }
+
+    func testWritingTheAppearanceMirrorReachesTheStore() throws {
+        let fixture = try makeEnvironmentFixture(appearance: .dark)
+
+        fixture.environment.appearance = .light
+
+        XCTAssertEqual(fixture.environment.appearance, .light)
+        XCTAssertEqual(
+            fixture.store.appearance, .light,
+            "the mirror is the only thing the theme control writes; if it does not reach the store the choice is lost at the next launch"
+        )
+    }
+
+    func testTheBalancesHiddenMirrorIsSeededFromTheStoreAtInit() throws {
+        let fixture = try makeEnvironmentFixture(balancesHidden: true)
+
+        XCTAssertTrue(
+            fixture.environment.balancesHidden,
+            "a user who left balances masked would see every figure in the app on the first frame after launch"
+        )
+    }
+
+    func testWritingBalancesHiddenReachesTheStore() throws {
+        let fixture = try makeEnvironmentFixture(balancesHidden: false)
+
+        fixture.environment.balancesHidden = true
+
+        XCTAssertTrue(fixture.environment.balancesHidden)
+        XCTAssertTrue(
+            fixture.store.balancesHidden,
+            "the mask would come off by itself on the next launch"
+        )
+    }
+
+    /// Both mirrors default to the store's own defaults, so neither adds a second
+    /// default the day the documented one changes.
+    func testAFreshStoreYieldsTheDocumentedDefaultsOnBothMirrors() throws {
+        let fixture = try makeEnvironmentFixture()
+
+        XCTAssertEqual(fixture.environment.appearance, AppAppearance.fallback)
+        XCTAssertFalse(fixture.environment.balancesHidden)
+    }
+
+    // MARK: - AppEnvironment fixture
+
+    /// Everything one mirror test needs, kept together because the container has to
+    /// stay alive for its `mainContext` to remain usable — the same reason
+    /// ``TransactionEditorViewModelTests`` holds on to its own.
+    private struct EnvironmentFixture {
+        let container: ModelContainer
+        let store: InMemorySettingsStore
+        let environment: AppEnvironment
+    }
+
+    /// Builds an ``AppEnvironment`` on a throwaway in-memory store.
+    ///
+    /// The container is real rather than faked because `AppEnvironment.init` assembles
+    /// every repository and service from the context it is handed; there is no seam to
+    /// substitute and inventing one for two properties would be a layer of indirection
+    /// with a single implementation on either side of it. Nothing here is written to
+    /// the store — the mirrors under test only touch the settings object.
+    private func makeEnvironmentFixture(
+        appearance: AppAppearance = .fallback,
+        balancesHidden: Bool = false
+    ) throws -> EnvironmentFixture {
+        let container = try ModelContainerFactory.makeInMemoryContainer()
+        let store = InMemorySettingsStore(
+            balancesHidden: balancesHidden,
+            appearance: appearance
+        )
+        let environment = AppEnvironment(
+            context: container.mainContext,
+            settings: store,
+            // Never exercised by these tests; `AppEnvironment` only stores it for
+            // the privacy screen to read.
+            authenticator: StubAuthenticator()
+        )
+        return EnvironmentFixture(container: container, store: store, environment: environment)
     }
 }

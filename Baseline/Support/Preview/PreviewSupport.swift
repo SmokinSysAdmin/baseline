@@ -52,18 +52,34 @@ enum PreviewSupport {
     /// An in-memory container holding the sample rows.
     static let container: ModelContainer = makeSeededContainer()
 
+    /// A stand-in for Face ID that never puts a real system sheet on screen.
+    ///
+    /// `StubAuthenticator` reports Face ID as available and succeeds, so a preview
+    /// of a locked screen can be driven without a device.
+    ///
+    /// ## Why this is a shared constant rather than two `StubAuthenticator()` calls
+    /// The app builds one authenticator and hands it to both ``AppEnvironment`` and
+    /// ``AppLockController`` (see `BaselineApp.init`), and the preview fixture has to
+    /// match or it stops being a fixture of this app. ``PrivacySettingsView`` reads
+    /// availability through the environment's authenticator and arms the lock through
+    /// the controller's: with two stubs, a preview could show an enabled toggle over a
+    /// controller whose own authenticator says the device cannot verify anybody —
+    /// an incoherent screen that exists nowhere but the canvas.
+    static let authenticator: any BiometricAuthenticating = StubAuthenticator()
+
     /// The assembled dependencies, built on ``container``'s main context.
-    static let environment = AppEnvironment(context: container.mainContext, settings: settings)
+    static let environment = AppEnvironment(
+        context: container.mainContext,
+        settings: settings,
+        authenticator: authenticator
+    )
 
     /// A router at its default position: Home, nothing pushed.
     static let router = AppRouter()
 
-    /// A lock controller that never shows a real system sheet.
-    ///
-    /// `StubAuthenticator` reports Face ID as available and succeeds, so a preview
-    /// of a locked screen can be driven without a device.
+    /// A lock controller wired to the same stub ``environment`` holds.
     static let lockController = AppLockController(
-        authenticator: StubAuthenticator(),
+        authenticator: authenticator,
         settings: settings
     )
 

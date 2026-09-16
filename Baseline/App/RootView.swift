@@ -91,10 +91,29 @@ struct RootView: View {
                     .padding(.top, Spacing.s)
                 }
 
-                MainTabView(router: router)
+                MainTabView(
+                    router: router,
+                    appEnvironment: appEnvironment,
+                    lockController: lockController
+                )
             }
             .background(Palette.canvas)
         }
+        // On the gate rather than inside its content closure, and the difference
+        // is visible at launch. `AppLockGate` does not *cover* the content while
+        // locked, it declines to build it (see the type's own note), so a
+        // `.preferredColorScheme` declared in that closure would not exist while
+        // the lock screen is up — the one screen a user sees before anything else
+        // would render in whatever scheme the system felt like, then snap to
+        // theirs the instant they unlocked.
+        //
+        // Read from `AppEnvironment.appearance`, the observable mirror, and not
+        // from `settings.appearance`: the store is not observable, so a theme
+        // change in Settings would leave this modifier holding the old value until
+        // something unrelated forced a redraw. This is the single place the
+        // preference is applied for a launch that has a container; `BaselineApp`
+        // deliberately no longer applies it too.
+        .preferredColorScheme(appEnvironment.appearance.preferredColorScheme)
         // Outside the gate on purpose: seeding and the catch-up pass must happen
         // whether or not the user has unlocked yet, so the app is ready the
         // instant they do. Neither draws anything.

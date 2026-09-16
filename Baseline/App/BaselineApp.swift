@@ -49,8 +49,21 @@ struct BaselineApp: App {
     init() {
         let settings = UserDefaultsSettingsStore()
         self.settings = settings
+
+        // One authenticator, two owners — built here rather than inline at each
+        // call site. `AppLockController` runs the unlock attempt; `AppEnvironment`
+        // hands the same object to the privacy settings screen, which has to
+        // confirm the user before it arms the lock and has to read `availability`
+        // to know whether the toggle can be enabled at all. Two `LocalAuthenticator`
+        // instances would compile and would usually agree, but they are two
+        // distinct `LAContext`-backed objects: the screen would then be probing a
+        // different object than the gate authenticates through, and the day those
+        // two disagree about the device the toggle says one thing and the lock does
+        // another.
+        let authenticator = LocalAuthenticator()
+
         self.lockController = AppLockController(
-            authenticator: LocalAuthenticator(),
+            authenticator: authenticator,
             settings: settings
         )
         self.router = AppRouter()
@@ -63,7 +76,8 @@ struct BaselineApp: App {
             // context or the lists on screen would not see it.
             let environment = AppEnvironment(
                 context: resolution.container.mainContext,
-                settings: settings
+                settings: settings,
+                authenticator: authenticator
             )
             self.launchState = .ready(
                 container: resolution.container,
@@ -106,7 +120,9 @@ struct BaselineApp: App {
             .environment(environment)
             .environment(router)
             .environment(lockController)
-            .preferredColorScheme(preferredColorScheme)
+            // No `.preferredColorScheme(_:)` here on purpose — ``RootView`` owns it
+            // for this branch. See the note on ``preferredColorScheme`` below.
+
             // Applied in code rather than through
             // ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME, which would require
             // a colour set to exist in the asset catalogue — a build setting
@@ -148,14 +164,30 @@ struct BaselineApp: App {
         .preferredColorScheme(preferredColorScheme)
     }
 
-    /// The scheme the user asked for, or `nil` to follow the system.
+    /// The scheme the user asked for, or `nil` to follow the system — applied to
+    /// the **container-free error screen only**.
     ///
-    /// Read from the store at `body` evaluation. It is not observable — the
-    /// settings screen owns the live toggle and will re-render itself — so a
-    /// change made there reaches the whole app on the next launch. That is a
-    /// deliberate Phase 1 limit rather than an oversight: making it live would
-    /// mean an observable mirror at app level, and the only screen that can
-    /// change it already shows the effect locally.
+    /// ## Why the `.ready` branch no longer uses this
+    /// It used to, and the note here used to call the resulting relaunch delay a
+    /// deliberate Phase 1 limit, on the grounds that "the only screen that can
+    /// change it already shows the effect locally". That premise died the day
+    /// ``SettingsView`` shipped. The theme control is a `ScopeSelector` inside a
+    /// `List`: it can repaint its own row and nothing else. It cannot repaint the
+    /// tab bar above it, the canvas behind it, or the four other tabs — so a user
+    /// who picks Light watches a light segment sit in a dark app until they
+    /// relaunch, which reads as a broken setting rather than as a limit.
+    ///
+    /// ``RootView`` now applies `appEnvironment.appearance.preferredColorScheme`
+    /// instead, and ``AppEnvironment/appearance`` is an observable mirror, so the
+    /// whole app repaints on the same turn of the run loop. Leaving this modifier
+    /// on the `.ready` branch as well would be two sources of truth for one
+    /// setting, with the outer, *non-observable* one winning every argument —
+    /// which is the original bug wearing a second coat.
+    ///
+    /// The `.unavailable` branch keeps it because it has no ``AppEnvironment`` to
+    /// read: there is no container, so nothing was assembled. Reading the store
+    /// directly is the only option there, and it is correct there, because that
+    /// screen has no settings control on it to fall out of step with.
     private var preferredColorScheme: ColorScheme? {
         switch settings.appearance {
         case .system: return nil

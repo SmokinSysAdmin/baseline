@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 
 /// The five-tab shell: one `NavigationStack` per tab, each bound to its own
@@ -23,17 +24,45 @@ import SwiftUI
 /// the path changed. One declaration per stack, at the root, cannot fail that
 /// way: the root is alive for as long as the stack is.
 ///
-/// ## The placeholders
-/// Every destination below is a placeholder. The point of this file right now is
-/// a shell that links, runs and navigates; the feature views replace the
-/// placeholders one at a time, and each replacement is a single line inside the
-/// relevant `navigationDestination` closure.
+/// That rule is what makes each closure below a `switch` rather than a set of
+/// scattered modifiers: one declaration per route *type*, and the compiler
+/// checks the switch is exhaustive, so a case added to ``AppRoutes`` cannot
+/// quietly become a route that pushes nothing.
+///
+/// ## What is still a placeholder, and why
+/// Three arms, and all three are gaps in the *feature set* rather than gaps in
+/// this file: `LedgerRoute.categoryLedger`, `InsightsRoute.categoryDetail` and
+/// `SettingsRoute.data` have no screen to open yet. Each is commented at its
+/// arm. Everything else opens the real view.
+///
+/// ## Why the dependencies are parameters and not environment lookups
+/// ``SettingsView`` and ``PrivacySettingsView`` take their objects as
+/// initializer arguments — they seed `@State` view models in `init`, and
+/// `@Environment` is not readable from an `init`. Reading them back out of the
+/// environment here would mean a non-optional `@Environment` lookup that *traps*
+/// if an injection line is ever forgotten, turning a missing line into a crash
+/// where a parameter makes it a build error. ``RootView`` already holds both
+/// objects and hands them straight down.
 struct MainTabView: View {
 
     private let router: AppRouter
+    private let appEnvironment: AppEnvironment
+    private let lockController: AppLockController
 
-    init(router: AppRouter) {
+    /// - Parameters:
+    ///   - router: Owns the selected tab and each stack's path.
+    ///   - appEnvironment: Needed by the settings screens, which take it as an
+    ///     argument, and by the Budgets destination, which has to name a month.
+    ///   - lockController: Needed by the two settings screens that report or
+    ///     change the app-lock preference. Nothing in this file reads it.
+    init(
+        router: AppRouter,
+        appEnvironment: AppEnvironment,
+        lockController: AppLockController
+    ) {
         self.router = router
+        self.appEnvironment = appEnvironment
+        self.lockController = lockController
     }
 
     var body: some View {
@@ -53,75 +82,167 @@ struct MainTabView: View {
         }
     }
 
-    // MARK: - Tabs
+    // MARK: - Home
 
     private func homeTab(path: Binding<[HomeRoute]>) -> some View {
         NavigationStack(path: path) {
-            // TODO: replaced by HomeView
-            RoutePlaceholderView(tab: .home, title: AppTab.home.title)
+            HomeView()
                 .navigationDestination(for: HomeRoute.self) { route in
-                    // TODO: replaced by UpcomingListView
-                    RoutePlaceholderView(tab: .home, title: route.label)
+                    switch route {
+                    case .upcoming:
+                        // The same screen the Settings tab reaches, pushed onto
+                        // *this* stack instead — see ``HomeRoute``'s note on why
+                        // a shared destination reached from a different stack is
+                        // a different route.
+                        RecurringListView()
+
+                    case .transactionDetail(let id):
+                        TransactionDetailView(transactionID: id)
+
+                    case .account(let id):
+                        AccountDetailView(accountID: id)
+                    }
                 }
         }
         .tabItem { tabLabel(.home) }
         .tag(AppTab.home)
     }
 
+    // MARK: - Ledger
+
     private func ledgerTab(path: Binding<[LedgerRoute]>) -> some View {
         NavigationStack(path: path) {
-            // TODO: replaced by LedgerView
-            RoutePlaceholderView(tab: .ledger, title: AppTab.ledger.title)
+            TransactionListView()
                 .navigationDestination(for: LedgerRoute.self) { route in
-                    // TODO: replaced by TransactionDetailView / AccountLedgerView /
-                    // CategoryLedgerView, switched on `route`
-                    RoutePlaceholderView(tab: .ledger, title: route.label)
+                    switch route {
+                    case .transactionDetail(let id):
+                        TransactionDetailView(transactionID: id)
+
+                    case .accountLedger(let id):
+                        // `AccountDetailView` *is* the account ledger: it shows
+                        // the account's balance and its own entries. There is no
+                        // separate list screen to open and there does not need to
+                        // be one.
+                        AccountDetailView(accountID: id)
+
+                    case .categoryLedger:
+                        // The one real gap in this tab. No `CategoryLedgerView`
+                        // exists — `CategoryListView` manages categories, it does
+                        // not list one category's entries — and nothing in the app
+                        // pushes this case today; it is reachable only by someone
+                        // writing `ledgerPath.append(.categoryLedger(id))`. The
+                        // placeholder stays so that adding the screen is a
+                        // one-line edit here rather than a route to invent.
+                        RoutePlaceholderView(tab: .ledger, title: route.label)
+                    }
                 }
         }
         .tabItem { tabLabel(.ledger) }
         .tag(AppTab.ledger)
     }
 
+    // MARK: - Budgets
+
     private func budgetsTab(path: Binding<[BudgetsRoute]>) -> some View {
         NavigationStack(path: path) {
-            // TODO: replaced by BudgetsView
-            RoutePlaceholderView(tab: .budgets, title: AppTab.budgets.title)
+            BudgetListView()
                 .navigationDestination(for: BudgetsRoute.self) { route in
-                    // TODO: replaced by BudgetDetailView
-                    RoutePlaceholderView(tab: .budgets, title: route.label)
+                    switch route {
+                    case .budgetDetail(let id):
+                        BudgetDetailView(budgetID: id, month: deepLinkMonth)
+                    }
                 }
         }
         .tabItem { tabLabel(.budgets) }
         .tag(AppTab.budgets)
     }
 
+    /// The month a budget opened *from a route* lands on.
+    ///
+    /// ## Why this exists at all
+    /// ``BudgetDetailView`` is opened with an id **and** a month, because landing
+    /// on "today" after the user stepped back to last March would throw away the
+    /// navigation they had just done. ``BudgetListView`` honours that by pushing a
+    /// view-based `NavigationLink` carrying its own displayed month, so the
+    /// ordinary tap never comes through here.
+    ///
+    /// `BudgetsRoute.budgetDetail` carries a `UUID` and nothing else, by the rule
+    /// in `AppRoutes.swift` that a route holds identifiers only. The only thing
+    /// that pushes it is `AppRouter.open(.budget(id))` — a deep link, and in Phase
+    /// 2 a widget or a Shortcut. "Show me this budget" with no month attached can
+    /// only mean the current one, so that is what this returns.
+    ///
+    /// `appEnvironment.calendar` rather than `.current`: it carries the user's
+    /// week-start override, and a month boundary derived from a different calendar
+    /// than the list uses would open a deep link on a month the list does not
+    /// agree exists.
+    private var deepLinkMonth: MonthKey {
+        MonthKey(date: Date(), calendar: appEnvironment.calendar)
+    }
+
+    // MARK: - Insights
+
     private func insightsTab(path: Binding<[InsightsRoute]>) -> some View {
         NavigationStack(path: path) {
-            // TODO: replaced by InsightsView
-            RoutePlaceholderView(tab: .insights, title: AppTab.insights.title)
+            InsightsView()
                 .navigationDestination(for: InsightsRoute.self) { route in
-                    // TODO: replaced by CategoryDetailView
-                    RoutePlaceholderView(tab: .insights, title: route.label)
+                    switch route {
+                    case .categoryDetail:
+                        // No per-category drill-down screen exists yet. The
+                        // breakdown rows on `InsightsView` are informational and
+                        // do not link anywhere, so nothing pushes this case — it
+                        // is the route reserved for the screen, not a screen the
+                        // route lost.
+                        RoutePlaceholderView(tab: .insights, title: route.label)
+                    }
                 }
         }
         .tabItem { tabLabel(.insights) }
         .tag(AppTab.insights)
     }
 
+    // MARK: - Settings
+
     private func settingsTab(path: Binding<[SettingsRoute]>) -> some View {
         NavigationStack(path: path) {
-            // TODO: replaced by SettingsView
-            RoutePlaceholderView(tab: .settings, title: AppTab.settings.title)
+            SettingsView(environment: appEnvironment, lockController: lockController)
                 .navigationDestination(for: SettingsRoute.self) { route in
-                    // TODO: replaced by AccountListView / CategoryListView /
-                    // RecurringListView / PrivacySettingsView / DataSettingsView /
-                    // AboutView, switched on `route`
-                    RoutePlaceholderView(tab: .settings, title: route.label)
+                    switch route {
+                    case .accounts:
+                        AccountListView()
+
+                    case .categories:
+                        CategoryListView()
+
+                    case .recurring:
+                        RecurringListView()
+
+                    case .privacy:
+                        PrivacySettingsView(
+                            environment: appEnvironment,
+                            lockController: lockController
+                        )
+
+                    case .data:
+                        // Deliberately unreachable, and ``SettingsView`` documents
+                        // the matching decision not to draw a row for it: nothing
+                        // in the app exports, imports or resets anything, and CSV
+                        // is explicitly out of Phase 1. An unlinked case is a
+                        // to-do; a row that opens a screen with no working
+                        // controls on it is a bug report. Phase 2 fills both in
+                        // together.
+                        RoutePlaceholderView(tab: .settings, title: route.label)
+
+                    case .about:
+                        AboutView()
+                    }
                 }
         }
         .tabItem { tabLabel(.settings) }
         .tag(AppTab.settings)
     }
+
+    // MARK: - Chrome
 
     /// One place that builds a tab-bar label, so the icon allowlist is applied
     /// uniformly and the title never drifts from ``AppTab/title``.
@@ -153,10 +274,15 @@ private struct RoutePlaceholderView: View {
 }
 
 #Preview {
-    MainTabView(router: PreviewSupport.router)
-        .modelContainer(PreviewSupport.container)
-        .environment(PreviewSupport.environment)
-        .environment(PreviewSupport.router)
-        .tint(Palette.accent)
-        .preferredColorScheme(.dark)
+    MainTabView(
+        router: PreviewSupport.router,
+        appEnvironment: PreviewSupport.environment,
+        lockController: PreviewSupport.lockController
+    )
+    .modelContainer(PreviewSupport.container)
+    .environment(PreviewSupport.environment)
+    .environment(PreviewSupport.router)
+    .environment(PreviewSupport.lockController)
+    .tint(Palette.accent)
+    .preferredColorScheme(.dark)
 }

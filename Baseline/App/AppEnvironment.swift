@@ -42,6 +42,28 @@ final class AppEnvironment {
     /// sees everything else's writes.
     let settings: any SettingsStore
 
+    /// The biometric seam, exposed so a feature can run an attempt of its own.
+    ///
+    /// ## Why this is here when ``AppLockController`` already holds one
+    /// The controller's authenticator is `private`, and deliberately so: the
+    /// controller owns the *unlock* attempt and nothing else should be able to
+    /// start one behind its back. But arming the lock is a different question
+    /// from answering it. ``PrivacySettingsView`` has to prove the user is who
+    /// they say they are **before** it persists `isLockEnabled` — the setter on
+    /// the controller writes unconditionally, so a mis-tap would otherwise arm a
+    /// lock the user discovers at the next launch, which is the moment they can
+    /// do least about it — and it has to read ``BiometricAuthenticating/availability``
+    /// to decide whether the toggle is enabled at all and what to say underneath
+    /// it when it is not.
+    ///
+    /// Both of those need the same object the lock gate authenticates through.
+    /// ``BaselineApp`` therefore builds one ``LocalAuthenticator`` and hands it
+    /// to this type *and* to the controller: a second instance would compile and
+    /// would usually agree, but it is a different `LAContext`-backed object, so
+    /// the screen's availability probe and the gate's real attempt could report
+    /// different answers about the same device.
+    let authenticator: any BiometricAuthenticating
+
     // MARK: - Repositories (read paths)
 
     let accounts: any AccountRepository
@@ -80,6 +102,31 @@ final class AppEnvironment {
 
     private var balancesHiddenMirror: Bool
 
+    /// Mirror of ``SettingsStore/appearance``.
+    ///
+    /// Stored-with-accessors for exactly the reason ``balancesHidden`` above is:
+    /// `@Observable` can only track *stored* state, so a computed pass-through to
+    /// `settings.appearance` would register no dependency on anything. The theme
+    /// control in ``SettingsView`` is bound here, and bound to a pass-through it
+    /// would move its own segment and change nothing on screen — the tab bar, the
+    /// canvas and the other four tabs would all keep rendering the old scheme
+    /// until something unrelated forced a redraw.
+    ///
+    /// This is also the property ``RootView`` reads for
+    /// `.preferredColorScheme(_:)`, which is what makes the change app-wide and
+    /// immediate rather than "next launch". Nothing should write
+    /// `settings.appearance` directly; writing it here keeps the observable
+    /// mirror and the persisted value in step.
+    var appearance: AppAppearance {
+        get { appearanceMirror }
+        set {
+            appearanceMirror = newValue
+            settings.appearance = newValue
+        }
+    }
+
+    private var appearanceMirror: AppAppearance
+
     /// Assembles everything from one context.
     ///
     /// - Parameters:
@@ -89,10 +136,18 @@ final class AppEnvironment {
     ///   - settings: The preference store. Production passes
     ///     `UserDefaultsSettingsStore`; previews and tests pass
     ///     `InMemorySettingsStore`.
-    init(context: ModelContext, settings: any SettingsStore) {
+    ///   - authenticator: The biometric seam. Must be the **same instance** the
+    ///     app's ``AppLockController`` was built with; see the property's note.
+    init(
+        context: ModelContext,
+        settings: any SettingsStore,
+        authenticator: any BiometricAuthenticating
+    ) {
         self.modelContext = context
         self.settings = settings
+        self.authenticator = authenticator
         self.balancesHiddenMirror = settings.balancesHidden
+        self.appearanceMirror = settings.appearance
 
         self.accounts = SwiftDataAccountRepository(context: context)
         self.categories = SwiftDataCategoryRepository(context: context)
