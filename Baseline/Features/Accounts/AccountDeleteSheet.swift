@@ -6,11 +6,17 @@ import SwiftUI
 /// ## Why this sheet exists at all
 /// `AccountRecord → TransactionRecord` is a `.nullify` relationship, so deleting an
 /// account with no instruction leaves its transactions alive but unassigned.
-/// Nothing is lost — they render as "Unassigned" and every total still counts them
-/// — but the app would be deciding something about the user's money for them,
-/// silently, when they are least likely to notice. `AccountService
-/// .delete(_:strategy:)` therefore *requires* a strategy, and this is where the
-/// user supplies it. Money is never quietly orphaned.
+/// Nothing is deleted — they keep their amounts, dates and categories, they render
+/// as "Unassigned" in the ledger, and every date-filtered figure (this month's
+/// income and spending, the insights screen, budget progress) still counts them.
+/// What they stop being part of is any *per-account* balance:
+/// `AccountBalanceCalculator` folds account by account and has no account to fold
+/// them into, so the home screen lists them on a separate "Unassigned" line
+/// outside its net-worth totals rather than inside them. Either way the app would
+/// be deciding something about the user's money for them, silently, when they are
+/// least likely to notice. `AccountService.delete(_:strategy:)` therefore
+/// *requires* a strategy, and this is where the user supplies it. Money is never
+/// quietly orphaned.
 ///
 /// ## Archiving is the primary path; this is the escape hatch
 /// Archiving hides an account from every picker so it stops accepting new entries,

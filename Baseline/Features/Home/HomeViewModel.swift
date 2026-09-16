@@ -54,8 +54,13 @@ final class HomeViewModel {
     /// The lists everything below is derived from.
     private(set) var snapshots: HomeSnapshots = .empty
 
-    /// The instant "this month" and "due soon" are measured against. Refreshed on every
-    /// hand-over rather than captured at init, so a screen left open overnight rolls over.
+    /// The instant "this month" and "due soon" are measured against.
+    ///
+    /// Refreshed on every hand-over **and on every return to the foreground**, rather than
+    /// captured at init. The second half is what makes a screen left open overnight roll
+    /// into the new month: hand-overs only happen when the queries change, and a ledger
+    /// nobody touched produces none, so without the foreground refresh this would still
+    /// hold yesterday's instant.
     private(set) var now: Date
 
     private var calendar: Calendar
@@ -80,7 +85,10 @@ final class HomeViewModel {
     /// Replaces the lists, the instant they are measured against, and the calendar.
     ///
     /// Cheap and idempotent: assigning an equal value changes nothing an observer can
-    /// see, so this is safe to call on every body pass.
+    /// see, so this is safe to call on every hand-over and on every return to the
+    /// foreground — which is exactly when `HomeView` calls it. It is **not** called from
+    /// `body`: `now` is a fresh `Date()` every time, so a body-pass call would both trip
+    /// "Modifying state during view update" and never settle.
     func replace(_ snapshots: HomeSnapshots, now: Date, calendar: Calendar) {
         self.snapshots = snapshots
         self.now = now
@@ -102,6 +110,10 @@ final class HomeViewModel {
     /// Archived accounts are **included**, per `AccountRepository`'s rule: an archived
     /// account's balance is still real money, and a net figure that quietly dropped it
     /// would be wrong.
+    ///
+    /// Entries with no account are **not** here — `combinedTotals` is built account by
+    /// account and cannot reach them. They are not dropped either: see
+    /// ``unassignedTotals``, which the card renders on its own lines.
     var currencyTotals: [CurrencyTotal] {
         balances.combinedTotals(for: snapshots.accounts, transactions: snapshots.transactions)
             .map { CurrencyTotal(currencyCode: $0.key, total: $0.value) }
@@ -111,6 +123,45 @@ final class HomeViewModel {
     /// `true` once more than one currency is in play, which is what makes the screen
     /// label its totals per currency and say that nothing is converted.
     var hasMixedCurrencies: Bool { currencyTotals.count > 1 }
+
+    /// Money that belongs to no account, one line per currency, in code order.
+    ///
+    /// ## Why this exists at all
+    /// ``currencyTotals`` comes from `AccountBalanceCalculator.combinedTotals`, which is
+    /// built account by account and therefore cannot see a transaction whose `accountID`
+    /// is `nil`. That calculator states the obligation it is handing over: excluded
+    /// entries are "the UI's job to surface … separately … so that money is never dropped
+    /// from a report without the user being told where it went". This is that surface,
+    /// and "Net worth" is the strongest claim in the app to be making without it.
+    ///
+    /// Unassigned money is not a corner case. `AccountService`'s hard-delete path leaves
+    /// entries with a `nil` account, `RecurringPostingService` posts occurrences with no
+    /// account on purpose, and `RecurringEditorView` tells the user in so many words that
+    /// filing something as unassigned is fine. `CashflowSummaryCalculator` filters on date
+    /// alone, so every one of those entries is already inside ``monthSummary`` — without
+    /// this, the two cards on this one screen would be counting different money.
+    ///
+    /// ## Kept beside the totals, never folded into them
+    /// These are returned as their own lines rather than added to ``currencyTotals``,
+    /// grouped by the **transaction's** own `currencyCode` because there is no account to
+    /// read a currency from. A currency whose unassigned entries happen to net to zero is
+    /// dropped: there is nothing to disclose, and a row of zeroes is noise on the one card
+    /// that has to be read at a glance.
+    var unassignedTotals: [CurrencyTotal] {
+        var byCode: [String: Money] = [:]
+        for transaction in snapshots.transactions where transaction.accountID == nil {
+            let existing = byCode[transaction.currencyCode] ?? .zero
+            byCode[transaction.currencyCode] = existing + transaction.signedAmount
+        }
+        return byCode
+            .filter { !$0.value.isZero }
+            .map { CurrencyTotal(currencyCode: $0.key, total: $0.value) }
+            .sorted { $0.currencyCode < $1.currencyCode }
+    }
+
+    /// `true` when there is unassigned money to disclose, which is what adds the extra
+    /// sentence to the net-worth card's note.
+    var hasUnassignedMoney: Bool { !unassignedTotals.isEmpty }
 
     /// Every account's balance, keyed by id. Computed once per read and shared by the
     /// stripe's rows.

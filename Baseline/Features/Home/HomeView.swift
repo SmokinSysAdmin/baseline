@@ -34,6 +34,10 @@ struct HomeView: View {
     @Environment(AppEnvironment.self) private var appEnvironment
     @Environment(AppRouter.self) private var router
 
+    /// Watched only so returning from the background re-reads `Date()`. See the
+    /// `onChange` pair at the bottom of ``body``.
+    @Environment(\.scenePhase) private var scenePhase
+
     /// The user's own ordering, exactly as `SwiftDataAccountRepository` sorts.
     @Query(sort: \AccountRecord.sortIndex, order: .forward)
     private var accountRecords: [AccountRecord]
@@ -73,11 +77,28 @@ struct HomeView: View {
         // `initial: true` so the first body pass populates the screen; `replace` is
         // documented idempotent, so assigning an equal value cannot loop.
         //
-        // `Date()` is re-read on every hand-over rather than captured once, which is what
-        // lets a screen left open overnight roll into the new month and re-colour a bill
-        // that became overdue at midnight.
+        // `Date()` is re-read on every hand-over rather than captured once — but a
+        // hand-over only happens when the queries change, so this modifier alone is not
+        // enough to keep `now` honest. The scene-phase modifier below is the other half.
         .onChange(of: snapshots, initial: true) { _, updated in
             viewModel.replace(updated, now: Date(), calendar: appEnvironment.calendar)
+        }
+        // The overnight case, and the only thing that covers it.
+        //
+        // `onChange(of:initial:)` fires on appearance and then only when the compared
+        // value CHANGES, so a dashboard left open with an unchanging ledger would keep
+        // measuring against the instant it was opened: `monthTitle` would still name last
+        // month after midnight on the 1st, and a bill that came due overnight would still
+        // be drawn in the "upcoming" colour rather than the overdue one. Re-reading
+        // `Date()` on every return to the foreground is what kills that.
+        //
+        // In `onChange` and never in `body`: assigning a fresh `Date()` during view
+        // evaluation is the "Modifying state during view update" warning, and it is also
+        // a redraw loop, because every pass would produce a new unequal value.
+        // `PrivacySettingsView` refreshes biometric availability the same way.
+        .onChange(of: scenePhase) { _, newPhase in
+            guard newPhase == .active else { return }
+            viewModel.replace(snapshots, now: Date(), calendar: appEnvironment.calendar)
         }
     }
 
@@ -131,9 +152,14 @@ struct HomeView: View {
 
     // MARK: - Sections
 
+    /// `unassignedTotals` is handed over beside the per-account totals, never folded into
+    /// them: `AccountBalanceCalculator` cannot see an entry with no account, and the month
+    /// card directly below counts those entries regardless, so leaving them off this card
+    /// would make the two halves of this screen disagree about how much money exists.
     private var netWorthSection: some View {
         NetWorthCard(
             totals: viewModel.currencyTotals,
+            unassignedTotals: viewModel.unassignedTotals,
             fallbackCurrencyCode: viewModel.displayCurrencyCode,
             hasMixedCurrencies: viewModel.hasMixedCurrencies,
             balancesHidden: appEnvironment.balancesHidden

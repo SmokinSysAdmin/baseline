@@ -157,6 +157,117 @@ final class HomeViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.balance(for: UUID()), .zero)
     }
 
+    // MARK: - Unassigned money
+
+    func testMoneyWithNoAccountSurfacesOnItsOwnLine() {
+        let viewModel = makeViewModel(
+            now: now,
+            accounts: [usdAccount(id: everydayID, opening: 10_000)],
+            transactions: [
+                expense(2_500, accountID: everydayID, day: 4),
+                // No account: a rule posted without one, or the leftovers of a
+                // hard-deleted account. `AccountBalanceCalculator` cannot see either.
+                expense(1_200, day: 6),
+                income(500, day: 9)
+            ]
+        )
+
+        // The per-account side is untouched: 10_000 opening - 2_500 spent.
+        XCTAssertEqual(viewModel.currencyTotals.map(\.currencyCode), ["USD"])
+        XCTAssertEqual(viewModel.currencyTotals.first?.total, Money(minorUnits: 7_500))
+
+        // And the money with nowhere to go is stated rather than dropped: 500 in,
+        // 1_200 out.
+        XCTAssertTrue(viewModel.hasUnassignedMoney)
+        XCTAssertEqual(
+            viewModel.unassignedTotals,
+            [CurrencyTotal(currencyCode: "USD", total: Money(minorUnits: -700))]
+        )
+    }
+
+    func testAnUnassignedEntryNeverLeaksIntoTheAccountTotals() {
+        let viewModel = makeViewModel(
+            now: now,
+            accounts: [usdAccount(id: everydayID, opening: 0)],
+            transactions: [
+                income(9_900, day: 5),
+                // A currency no account uses at all. If this ever reached
+                // `currencyTotals` it would invent a EUR *account* balance out of one
+                // loose entry, which is not a figure the user has anywhere.
+                SnapshotFixtures.makeTransaction(
+                    amount: Money(minorUnits: 4_000),
+                    kind: .expense,
+                    date: TestCalendar.date(2025, 3, 7),
+                    currencyCode: "EUR"
+                )
+            ]
+        )
+
+        XCTAssertEqual(viewModel.currencyTotals.map(\.currencyCode), ["USD"])
+        XCTAssertEqual(viewModel.currencyTotals.first?.total, .zero)
+        // One account currency only, so the card keeps its single headline figure even
+        // though a second currency is on screen below it.
+        XCTAssertFalse(viewModel.hasMixedCurrencies)
+
+        XCTAssertEqual(viewModel.unassignedTotals.map(\.currencyCode), ["EUR", "USD"])
+    }
+
+    func testUnassignedMoneyInTwoCurrenciesStaysOnSeparateLines() {
+        let viewModel = makeViewModel(
+            now: now,
+            transactions: [
+                expense(1_000, day: 3),
+                SnapshotFixtures.makeTransaction(
+                    amount: Money(minorUnits: 2_500),
+                    kind: .income,
+                    date: TestCalendar.date(2025, 3, 5),
+                    currencyCode: "EUR"
+                ),
+                SnapshotFixtures.makeTransaction(
+                    amount: Money(minorUnits: 500),
+                    kind: .expense,
+                    date: TestCalendar.date(2025, 3, 6),
+                    currencyCode: "EUR"
+                )
+            ]
+        )
+
+        // The cardinal rule, restated on the one derivation that had to build its own
+        // grouping: EUR 2_500 - 500 and USD -1_000 are two facts, and -1_000 + 2_000 is
+        // not a third. Ascending code order, same as `currencyTotals`.
+        XCTAssertEqual(
+            viewModel.unassignedTotals,
+            [
+                CurrencyTotal(currencyCode: "EUR", total: Money(minorUnits: 2_000)),
+                CurrencyTotal(currencyCode: "USD", total: Money(minorUnits: -1_000))
+            ]
+        )
+    }
+
+    func testNothingUnassignedIsDisclosedWhenThereIsNoneOrItNetsToZero() {
+        let assignedOnly = makeViewModel(
+            now: now,
+            accounts: [usdAccount(id: everydayID, opening: 10_000)],
+            transactions: [expense(2_500, accountID: everydayID, day: 4)]
+        )
+        XCTAssertFalse(assignedOnly.hasUnassignedMoney)
+        XCTAssertTrue(assignedOnly.unassignedTotals.isEmpty)
+
+        // The ordinary app has nothing unassigned at all, and an empty dashboard must not
+        // grow a line about it.
+        XCTAssertTrue(makeViewModel(now: now).unassignedTotals.isEmpty)
+
+        // 3_000 in and 3_000 out with no account leaves nothing to disclose. A row
+        // reading zero on the one card that has to be read at a glance is an invitation
+        // to worry about a problem the user does not have.
+        let cancellingOut = makeViewModel(
+            now: now,
+            transactions: [income(3_000, day: 2), expense(3_000, day: 8)]
+        )
+        XCTAssertFalse(cancellingOut.hasUnassignedMoney)
+        XCTAssertTrue(cancellingOut.unassignedTotals.isEmpty)
+    }
+
     // MARK: - The account stripe
 
     func testTheStripeShowsOpenAccountsInSortIndexOrder() {
@@ -249,8 +360,10 @@ final class HomeViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.monthRange.start, TestCalendar.date(2025, 3, 1))
         XCTAssertEqual(viewModel.monthSummary.income, Money(minorUnits: 10_000))
 
-        // Same lists, a later instant: this is exactly what a screen left open overnight
-        // does on its next hand-over, and it is why `replace` re-reads the date.
+        // Same lists, a later instant. This is precisely what `HomeView`'s scene-phase
+        // modifier does when a dashboard left open overnight comes back to the
+        // foreground: the `@Query` results have not changed, so no ordinary hand-over
+        // fires, and re-reading `Date()` is the only thing that moves the month on.
         let april = TestCalendar.date(2025, 4, 10, hour: 9)
         viewModel.replace(HomeSnapshots(transactions: boundaryTransactions), now: april, calendar: calendar)
 
@@ -477,6 +590,7 @@ final class HomeViewModelTests: XCTestCase {
 
         let before = (
             totals: viewModel.currencyTotals,
+            unassigned: viewModel.unassignedTotals,
             balances: viewModel.accountBalances,
             stripe: viewModel.stripeAccounts,
             hidden: viewModel.hiddenAccountCount,
@@ -488,12 +602,14 @@ final class HomeViewModelTests: XCTestCase {
             recent: viewModel.recentActivity
         )
 
-        // The `onChange(of:initial:)` hand-over on the screen fires on every body pass,
-        // so `replace` being idempotent is the only thing standing between this screen
-        // and an update loop.
+        // `HomeView` hands these lists over from two modifiers — the `@Query` `onChange`
+        // and the scene-phase one — and a foreground return re-sends the lists the query
+        // modifier last sent. `replace` being idempotent is what makes that second send
+        // free rather than an update loop.
         viewModel.replace(snapshots, now: now, calendar: calendar)
 
         XCTAssertEqual(viewModel.currencyTotals, before.totals)
+        XCTAssertEqual(viewModel.unassignedTotals, before.unassigned)
         XCTAssertEqual(viewModel.accountBalances, before.balances)
         XCTAssertEqual(viewModel.stripeAccounts, before.stripe)
         XCTAssertEqual(viewModel.hiddenAccountCount, before.hidden)

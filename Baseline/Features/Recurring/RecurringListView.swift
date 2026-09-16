@@ -48,6 +48,10 @@ struct RecurringListView: View {
 
     @Environment(AppEnvironment.self) private var appEnvironment
 
+    /// Watched only so returning from the background re-reads `Date()`. See the
+    /// `onChange` pair at the bottom of ``body``.
+    @Environment(\.scenePhase) private var scenePhase
+
     /// Soonest-due first, per the store's cached column. The view model re-derives the
     /// real due dates, so this ordering only has to be deterministic.
     @Query(sort: \RecurringRuleRecord.nextDueDate, order: .forward)
@@ -93,11 +97,30 @@ struct RecurringListView: View {
             }
         }
         // `initial: true` so the first body pass hands the rules over. `now` is refreshed
-        // on every pass, which is what lets a screen left open overnight regroup a bill
-        // that became due at midnight. Assigning equal arrays is a no-op, so this cannot
-        // loop.
+        // on every hand-over — but a hand-over only happens when the query changes, so
+        // this modifier alone cannot keep it honest. Assigning equal arrays is a no-op,
+        // so this cannot loop.
         .onChange(of: snapshots, initial: true) { _, updated in
             viewModel.replaceSnapshots(updated, now: Date(), calendar: appEnvironment.calendar)
+        }
+        // The overnight case, and the only thing that covers it.
+        //
+        // `onChange(of:initial:)` fires on appearance and then only when the compared
+        // value CHANGES, so a list left open with no edits would keep grouping against
+        // the instant it was opened — a bill that fell due at midnight would stay under
+        // "Later" and each row's "Due today"/"Overdue by 2 days" label and colour would be
+        // a day out. Re-reading `Date()` on every return to the foreground kills that, and
+        // it also keeps `viewModel.now` in step with `appEnvironment.calendar`, which
+        // ``row(for:)`` reads live on every body pass: one calculation must not be built
+        // from two different instants.
+        //
+        // In `onChange` and never in `body`: assigning a fresh `Date()` during view
+        // evaluation is the "Modifying state during view update" warning, and every pass
+        // would produce a new unequal value and redraw again. `PrivacySettingsView`
+        // refreshes biometric availability the same way.
+        .onChange(of: scenePhase) { _, newPhase in
+            guard newPhase == .active else { return }
+            viewModel.replaceSnapshots(snapshots, now: Date(), calendar: appEnvironment.calendar)
         }
         .task {
             viewModel.loadReferenceData(

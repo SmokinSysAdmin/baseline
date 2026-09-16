@@ -33,6 +33,35 @@ enum HomeStyle {
         "Each currency is totalled on its own and nothing is converted, so there is no "
         + "single combined figure. Accounts you've hidden are counted here too."
 
+    /// The sentence added when there is money filed against no account.
+    ///
+    /// LOAD-BEARING, and the reason ``netWorthDisclosure(hasMixedCurrencies:hasUnassigned:)``
+    /// exists. `AccountBalanceCalculator` builds its totals account by account, so an
+    /// entry with no account cannot appear in any of them. Those entries are reachable
+    /// three ordinary ways — deleting an account while keeping its history, a repeating
+    /// item posted without an account, and an entry filed with no account on purpose —
+    /// and `CashflowSummaryCalculator` already counts every one of them in the month card
+    /// directly below. Saying where they are is what keeps the two cards from looking
+    /// like they disagree about how much money exists.
+    static let unassignedIncludedNote =
+        "Entries filed against no account are listed separately above. They are not part "
+        + "of the per-account totals, because there is no account to put them in."
+
+    /// The whole note under the net-worth figure: what is counted, what is not converted,
+    /// and where money with no account went.
+    ///
+    /// Composed here rather than in the card so the wording cannot drift, and assembled
+    /// per-case rather than always-on so the card never announces an "Unassigned" line
+    /// that is not on screen — a disclosure about something invisible reads as a bug.
+    static func netWorthDisclosure(hasMixedCurrencies: Bool, hasUnassigned: Bool) -> String {
+        let base = hasMixedCurrencies ? mixedCurrencyNetWorthNote : archivedIncludedNote
+        guard hasUnassigned else { return base }
+        return base + " " + unassignedIncludedNote
+    }
+
+    /// The leading label on an unassigned line.
+    static let unassignedRowLabel = "Unassigned"
+
     /// The footnote under the month card in a mixed-currency ledger.
     ///
     /// LOAD-BEARING. `HomeViewModel.displayCurrencyCode` picks the ledger's *leading*
@@ -67,15 +96,28 @@ enum HomeStyle {
 /// foreign-exchange conversion. With two currencies in play this card prints one row per
 /// currency and no grand total, because a grand total would be the one figure on the
 /// screen that is not any amount of money the user actually has.
+///
+/// ## Nothing is silently left out either
+/// `currencyTotals` is folded account by account, so an entry filed against no account
+/// cannot appear in it. Rather than let "Net worth" quietly mean "net worth of the money
+/// that happens to have an account", that money is handed over as `unassignedTotals` and
+/// drawn on its own lines below a hairline, with the note saying so.
 struct NetWorthCard: View {
 
     private let totals: [CurrencyTotal]
+    private let unassignedTotals: [CurrencyTotal]
     private let fallbackCurrencyCode: String
     private let hasMixedCurrencies: Bool
     private let balancesHidden: Bool
 
     /// - Parameters:
     ///   - totals: One entry per currency, already in code order.
+    ///   - unassignedTotals: Money filed against no account, one entry per currency, in
+    ///     code order and already stripped of currencies that net to zero. Separate from
+    ///     `totals` rather than merged into it because `AccountBalanceCalculator` cannot
+    ///     produce these — its totals are built account by account — and because showing
+    ///     them inside a per-account figure would be a different claim from the true one.
+    ///     Empty is the ordinary case and draws nothing.
     ///   - fallbackCurrencyCode: What to print a zero in when `totals` is empty — a
     ///     ledger with entries but no accounts yet, which is reachable because the home
     ///     screen's first-run branch only triggers when *everything* is empty.
@@ -86,11 +128,13 @@ struct NetWorthCard: View {
     ///     `AppEnvironment` so the card previews from plain values.
     init(
         totals: [CurrencyTotal],
+        unassignedTotals: [CurrencyTotal] = [],
         fallbackCurrencyCode: String,
         hasMixedCurrencies: Bool,
         balancesHidden: Bool
     ) {
         self.totals = totals
+        self.unassignedTotals = unassignedTotals
         self.fallbackCurrencyCode = fallbackCurrencyCode
         self.hasMixedCurrencies = hasMixedCurrencies
         self.balancesHidden = balancesHidden
@@ -110,6 +154,8 @@ struct NetWorthCard: View {
                 } else {
                     headlineAmount
                 }
+
+                unassignedLines
 
                 disclosure
             }
@@ -151,6 +197,63 @@ struct NetWorthCard: View {
         }
     }
 
+    /// Money with no account to belong to, below a hairline.
+    ///
+    /// The hairline is doing real work: these figures sit on the same card as the totals
+    /// but are deliberately *not* part of them, and two stacks of amounts with nothing
+    /// between them read as one column that adds up. Drawn only when there is something
+    /// to draw — a permanent "Unassigned 0" row on every user's dashboard would be a
+    /// standing invitation to worry about a problem they do not have.
+    @ViewBuilder
+    private var unassignedLines: some View {
+        if !unassignedTotals.isEmpty {
+            Rectangle()
+                .fill(Palette.hairline)
+                .frame(height: Spacing.hairlineWidth)
+
+            ForEach(unassignedTotals) { entry in
+                unassignedRow(entry)
+            }
+        }
+    }
+
+    /// One unassigned line, shaped like ``currencyRow(_:)`` so the eye reads the two as
+    /// the same kind of fact stated about different money.
+    private func unassignedRow(_ entry: CurrencyTotal) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.m) {
+            Text(unassignedLabel(for: entry))
+                .font(Typography.label)
+                .foregroundStyle(Palette.textSecondary)
+                .lineLimit(1)
+
+            Spacer(minLength: Spacing.s)
+
+            ShieldedAmountLabel(
+                text: AccountBalanceStyle.text(entry.total, currencyCode: entry.currencyCode),
+                isShielded: balancesHidden,
+                tone: AccountBalanceStyle.tone(for: entry.total),
+                emphasis: .row
+            )
+        }
+    }
+
+    /// `"Unassigned"`, or `"Unassigned · EUR"` once there is more than one currency
+    /// anywhere on the card.
+    ///
+    /// Derived from every code on the card rather than from `hasMixedCurrencies`: that
+    /// flag is computed from account balances only, so a lone unassigned EUR entry in an
+    /// otherwise-USD ledger leaves it `false` while still putting two currencies in front
+    /// of the reader. An unlabelled second currency under a "Net worth" heading is exactly
+    /// the kind of figure someone would add to the one above it.
+    private func unassignedLabel(for entry: CurrencyTotal) -> String {
+        guard showsCurrencyCodes else { return HomeStyle.unassignedRowLabel }
+        return "\(HomeStyle.unassignedRowLabel) · \(entry.currencyCode)"
+    }
+
+    private var showsCurrencyCodes: Bool {
+        Set(totals.map(\.currencyCode) + unassignedTotals.map(\.currencyCode)).count > 1
+    }
+
     /// What the figure above includes, always shown.
     ///
     /// `.fixedSize(horizontal: false, vertical: true)` because a sentence inside a card
@@ -158,7 +261,12 @@ struct NetWorthCard: View {
     /// wrapping — the vertical axis is unbounded, so SwiftUI has no reason to grow the
     /// text unless it is told the height is the flexible dimension.
     private var disclosure: some View {
-        Text(hasMixedCurrencies ? HomeStyle.mixedCurrencyNetWorthNote : HomeStyle.archivedIncludedNote)
+        Text(
+            HomeStyle.netWorthDisclosure(
+                hasMixedCurrencies: hasMixedCurrencies,
+                hasUnassigned: !unassignedTotals.isEmpty
+            )
+        )
             .font(Typography.caption)
             .foregroundStyle(Palette.textTertiary)
             .fixedSize(horizontal: false, vertical: true)
@@ -190,6 +298,16 @@ struct NetWorthCard: View {
             ],
             fallbackCurrencyCode: "USD",
             hasMixedCurrencies: true,
+            balancesHidden: false
+        )
+
+        // One currency in the accounts, a second one loose: the case that makes the
+        // unassigned line carry its own code.
+        NetWorthCard(
+            totals: [CurrencyTotal(currencyCode: "USD", total: Money(minorUnits: 1_284_015))],
+            unassignedTotals: [CurrencyTotal(currencyCode: "EUR", total: Money(minorUnits: -4_250))],
+            fallbackCurrencyCode: "USD",
+            hasMixedCurrencies: false,
             balancesHidden: false
         )
     }
