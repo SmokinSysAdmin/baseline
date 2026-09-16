@@ -305,10 +305,20 @@ jobs:
         if: steps.preflight.outputs.ready == 'true' && github.event.inputs.dry_run == 'true'
         run: echo "::notice::dry_run was set - archived, exported and validated, but did not upload."
 
-      # Keep the .ipa so a rejected or misbehaving build can be inspected
-      # without re-running the whole archive.
+      # Keep the .ipa only when something went wrong, so a rejected or
+      # misbehaving build can be inspected without re-running the whole archive.
+      #
+      # Deliberately not `always()`. ExportOptions.plist is written at runtime
+      # precisely so the team ID stays in secrets and never lands in the repo --
+      # but an .ipa carries `embedded.mobileprovision`, which spells out the team
+      # ID, the profile name and UUID, and the app's entitlements. On a public
+      # repo, workflow artifacts are downloadable by anyone, so retaining the
+      # .ipa on every green run hands out exactly what the rest of this file
+      # works to keep back. A successful run has already delivered the build to
+      # App Store Connect and needs no local copy; a failed one is the only case
+      # where there is anything to inspect.
       - name: Upload .ipa artifact
-        if: always() && steps.preflight.outputs.ready == 'true'
+        if: failure() && steps.preflight.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: Baseline-ipa-${{ github.run_number }}

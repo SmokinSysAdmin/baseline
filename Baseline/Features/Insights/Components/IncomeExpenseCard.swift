@@ -126,6 +126,14 @@ struct IncomeExpenseCard: View {
     /// The dash is an en dash rather than a hyphen or a `0%`, and it is followed by a
     /// sentence: a bare symbol where a number belongs reads as a bug, and the whole
     /// point of this branch is to be legible as "there is no rate here".
+    ///
+    /// The rate goes through ``ShieldedAmountLabel`` like every other figure in this
+    /// card. A plain `AmountLabel` used to sit here, and it leaked: this card renders
+    /// on Home, the one screen with the quick "Hide balances" switch in the toolbar,
+    /// so tapping it masked every amount and left "Share of income kept: 41%" — a
+    /// figure that describes the same money — sitting in the open. The dash branch
+    /// stays unshielded on purpose: it is a statement that there is no value, not a
+    /// value.
     @ViewBuilder
     private var savingsRow: some View {
         if let rateText = InsightsStyle.savingsRateText(summary.savingsRate) {
@@ -136,8 +144,9 @@ struct IncomeExpenseCard: View {
 
                 Spacer(minLength: Spacing.s)
 
-                AmountLabel(
+                ShieldedAmountLabel(
                     text: rateText,
+                    isShielded: balancesHidden,
                     tone: InsightsStyle.savingsRateTone(summary.savingsRate),
                     emphasis: .row
                 )

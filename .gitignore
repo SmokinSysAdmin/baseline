@@ -15,3 +15,22 @@ build/
 # Python bytecode from Scripts/
 __pycache__/
 *.pyc
+
+# Signing material and secrets. Listed before any of it exists, because the
+# likeliest way this repo acquires a committed secret is an App Store Connect
+# key (AuthKey_XXXXXXXXXX.p8) dropped in the root while wiring up TestFlight.
+*.p8
+*.p12
+*.cer
+*.certSigningRequest
+*.mobileprovision
+*.provisionprofile
+AuthKey_*
+.env
+.env.*
+
+# Fastlane run output, regenerated every run.
+fastlane/report.xml
+fastlane/README.md
+fastlane/Preview.html
+fastlane/test_output/

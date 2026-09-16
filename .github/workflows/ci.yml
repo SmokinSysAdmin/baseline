@@ -159,14 +159,24 @@ jobs:
       # deliberately unset, so signing is switched off entirely. Simulator
       # builds do not need a signed binary; leaving signing on would fail with
       # "No signing certificate" rather than telling us about our actual code.
+      #
+      # The destination arrives through `env:` rather than being interpolated
+      # into the script body. `${{ }}` is substituted as text before bash ever
+      # sees the line, so a value containing a quote or a `;` would be parsed as
+      # shell. Today the value comes from this repo's own Python reading
+      # `simctl` and cannot do that -- but the day a destination comes from a
+      # workflow input, the interpolated form is command injection and the env
+      # form is not. Keep it in env.
       - name: Build for simulator
+        env:
+          SIM_DEST: ${{ steps.sim.outputs.destination }}
         run: |
           set -euo pipefail
           run_xcodebuild() {
             xcodebuild build \
               -project "$XCODE_PROJECT" \
               -scheme "$XCODE_SCHEME" \
-              -destination '${{ steps.sim.outputs.destination }}' \
+              -destination "$SIM_DEST" \
               -configuration Debug \
               CODE_SIGNING_ALLOWED=NO \
               CODE_SIGNING_REQUIRED=NO \
@@ -182,7 +192,11 @@ jobs:
             run_xcodebuild
           fi
 
+      # Same reasoning as the build step: the destination is passed through env,
+      # never interpolated into the shell.
       - name: Run unit tests
+        env:
+          SIM_DEST: ${{ steps.sim.outputs.destination }}
         run: |
           set -euo pipefail
           rm -rf "$RESULT_BUNDLE"
@@ -190,7 +204,7 @@ jobs:
             xcodebuild test \
               -project "$XCODE_PROJECT" \
               -scheme "$XCODE_SCHEME" \
-              -destination '${{ steps.sim.outputs.destination }}' \
+              -destination "$SIM_DEST" \
               -configuration Debug \
               -enableCodeCoverage YES \
               -resultBundlePath "$RESULT_BUNDLE" \

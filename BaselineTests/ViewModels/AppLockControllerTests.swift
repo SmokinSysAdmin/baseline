@@ -255,6 +255,36 @@ final class AppLockControllerTests: XCTestCase {
         )
     }
 
+    /// Availability regained, then the lock armed — the direction the other
+    /// availability tests never exercise. The app launches on a device with no
+    /// passcode, so `bootstrap()` lands on `.unavailable` and forces the preference
+    /// off. The user then sets a device passcode and comes back, and arms the lock
+    /// from the privacy screen, which writes ``AppLockController/isLockEnabled`` and
+    /// nothing else — it never writes `phase`, and `bootstrap()` does not re-run on
+    /// foregrounding, so the phase is still `.unavailable` at that moment. A
+    /// `guard phase != .unavailable` in ``AppLockController/handleScenePhase(_:)``
+    /// swallowed exactly this: the toggle read on, the settings screen said the app
+    /// was protected, and backgrounding never locked anything.
+    func testArmingTheLockAfterAvailabilityIsRegainedLocksOnTheNextBackground() async {
+        let (controller, authenticator, settings) = makeController(
+            availability: .unavailable(reason: "Set a device passcode in Settings to turn on the app lock."),
+            appLockEnabled: true
+        )
+        await controller.bootstrap()
+        XCTAssertEqual(controller.phase, .unavailable)
+        XCTAssertFalse(settings.appLockEnabled)
+
+        authenticator.setAvailability(.available(.faceID))
+        controller.isLockEnabled = true
+
+        controller.handleScenePhase(.background)
+
+        XCTAssertEqual(
+            controller.phase, .locked,
+            "arming the lock after a passcode is added must lock on the next background; a stale-phase guard left this .unavailable while the UI claimed the lock was on"
+        )
+    }
+
     /// The re-entrancy guard: the system sheet drags the scene through phase
     /// changes of its own, and reacting to them mid-attempt tears down the state the
     /// attempt is about to resolve into.
