@@ -28,17 +28,39 @@ import Foundation
 /// the reviewer having to.
 
 /// Destinations reachable from the Home tab.
+///
+/// The home screen is a summary of four other features, so it pushes onto its
+/// *own* stack rather than jumping the user to another tab: tapping a recent
+/// entry here should leave them one back-swipe from the dashboard they were
+/// reading, not stranded at the root of the Ledger tab with their place lost.
+/// That is why `transactionDetail` and `account` are duplicated here rather
+/// than reused from ``LedgerRoute`` — the same destination, reached from a
+/// different stack, is a different route.
 enum HomeRoute: Hashable {
 
     /// The full list of upcoming recurring items.
     case upcoming
+
+    /// One transaction, by id.
+    case transactionDetail(UUID)
+
+    /// One account, by id.
+    case account(UUID)
 
     /// A short human label, used by the placeholder destinations until the real
     /// feature views land.
     var label: String {
         switch self {
         case .upcoming: return "Upcoming"
+        case .transactionDetail(let id): return "Transaction \(Self.shortID(id))"
+        case .account(let id): return "Account \(Self.shortID(id))"
         }
+    }
+
+    /// First block of a UUID, which is enough to tell two placeholder screens
+    /// apart without printing 36 characters into a title.
+    private static func shortID(_ id: UUID) -> String {
+        String(id.uuidString.prefix(8))
     }
 }
 
