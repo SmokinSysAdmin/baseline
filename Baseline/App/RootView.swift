@@ -26,19 +26,20 @@ import SwiftUI
 /// injected, which an `init` cannot guarantee.
 ///
 /// ## Why nothing is written when storage has degraded
-/// When the on-disk store could not be opened, the app is running on a throwaway
-/// in-memory container, and both launch writes are skipped. The recurring pass is
-/// simply pointless there (an empty store has no rules). Seeding would be worse
-/// than pointless: `DataSeeder` records "already seeded" in `UserDefaults`, which
-/// **outlives the in-memory store**, so seeding the fallback would stamp the flag
-/// and a later healthy launch would then skip seeding the real, still-empty store
-/// — leaving the user with no accounts and no categories and no way to get them.
+/// When the app is running on the throwaway in-memory container, both launch
+/// writes are skipped. The recurring pass is simply pointless there (an empty
+/// store has no rules), and seeding a container that is discarded at the end of
+/// the session buys the user nothing while writing the `UserDefaults` seed stamp,
+/// which **outlives the in-memory store**. That stamp is no longer able to
+/// suppress a later real seed — ``DataSeeder`` asks the store, not the stamp —
+/// but writing a "this store is seeded" record on behalf of a store that is about
+/// to cease to exist is still a lie in a file that survives, so it is not done.
 struct RootView: View {
 
     private let appEnvironment: AppEnvironment
     private let router: AppRouter
     private let lockController: AppLockController
-    private let storageIsFallback: Bool
+    private let storageFailure: StorageUnavailableBanner.Cause?
 
     /// Dependencies are passed in rather than read from the environment.
     ///
@@ -49,17 +50,30 @@ struct RootView: View {
     /// a runtime failure where an initializer parameter gives a compile error.
     /// The same objects *are* also injected into the environment, for the feature
     /// views further down that cannot be handed them directly.
+    ///
+    /// - Parameter storageFailure: `nil` on a healthy launch. Non-`nil` when the
+    ///   app is running on the in-memory fallback container, carrying *why* — the
+    ///   banner's two causes read very differently to a user, and this view is not
+    ///   in a position to work out which one applies. ``BaselineApp`` derives it
+    ///   from the resolution's `persistentStoreError`.
     init(
         appEnvironment: AppEnvironment,
         router: AppRouter,
         lockController: AppLockController,
-        storageIsFallback: Bool
+        storageFailure: StorageUnavailableBanner.Cause?
     ) {
         self.appEnvironment = appEnvironment
         self.router = router
         self.lockController = lockController
-        self.storageIsFallback = storageIsFallback
+        self.storageFailure = storageFailure
     }
+
+    /// Whether this session is running on the in-memory fallback.
+    ///
+    /// The launch writes only care *that* storage degraded, not why, so they read
+    /// this rather than matching on the cause and having to be revisited every
+    /// time a case is added.
+    private var storageIsFallback: Bool { storageFailure != nil }
 
     @Environment(\.scenePhase) private var scenePhase
 
@@ -79,8 +93,8 @@ struct RootView: View {
     var body: some View {
         AppLockGate(controller: lockController) {
             VStack(spacing: 0) {
-                if storageIsFallback {
-                    StorageUnavailableBanner()
+                if let storageFailure {
+                    StorageUnavailableBanner(cause: storageFailure)
                 }
 
                 if let launchFailureMessage {
@@ -191,7 +205,7 @@ struct RootView: View {
         appEnvironment: PreviewSupport.environment,
         router: PreviewSupport.router,
         lockController: PreviewSupport.lockController,
-        storageIsFallback: false
+        storageFailure: nil
     )
     .modelContainer(PreviewSupport.container)
     .environment(PreviewSupport.environment)
@@ -206,7 +220,22 @@ struct RootView: View {
         appEnvironment: PreviewSupport.environment,
         router: PreviewSupport.router,
         lockController: PreviewSupport.lockController,
-        storageIsFallback: true
+        storageFailure: .storeUnreadable
+    )
+    .modelContainer(PreviewSupport.container)
+    .environment(PreviewSupport.environment)
+    .environment(PreviewSupport.router)
+    .environment(PreviewSupport.lockController)
+    .tint(Palette.accent)
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Backup protection unavailable") {
+    RootView(
+        appEnvironment: PreviewSupport.environment,
+        router: PreviewSupport.router,
+        lockController: PreviewSupport.lockController,
+        storageFailure: .backupProtectionUnavailable
     )
     .modelContainer(PreviewSupport.container)
     .environment(PreviewSupport.environment)

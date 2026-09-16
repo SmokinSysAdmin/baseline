@@ -79,12 +79,15 @@ them the hard way.
 - **No export and no import.** No CSV, no JSON, no share sheet, no backup file.
 - **No iCloud sync.** The store is local to one device.
 - **No way to move a ledger between devices** — a consequence of the two above.
-- **The ledger is included in the iPhone's iCloud Backup.** The SwiftData store
-  lives in Application Support and nothing sets `isExcludedFromBackup` on it, so
-  with iCloud Backup on (the default) the ledger is uploaded to Apple as part of
-  the device backup and restores onto a new phone. The About screen says so.
-  Conversely, with iCloud Backup switched off, losing the phone loses the ledger
-  permanently, because there is no export.
+- **The ledger is excluded from the iPhone's iCloud and Finder backups.** The
+  SwiftData store lives in its own directory under Application Support and that
+  directory is marked `isExcludedFromBackup` — the directory rather than the
+  store file, because SQLite's `-wal`/`-shm` sidecars are deleted and recreated
+  and would lose a per-file flag. The About screen says so. This is a deliberate
+  owner decision and it has a hard cost: **this device holds the only copy.**
+  With no export in Phase 1, a lost, stolen, wiped or replaced phone destroys the
+  entire ledger, and restoring that phone from a backup will not bring it back.
+  Export and this decision belong together — revisit both when export ships.
 - **No multi-currency conversion.** Money is never summed across currencies.
   Totals are reported as one line per currency; there are no exchange rates.
 - **No widgets, no notifications, no Siri Shortcuts.**

@@ -112,11 +112,11 @@ Two viable routes, neither blocked, and this is a choice rather than a gap.
 
 Both reach TestFlight without a Mac. The Fastlane route was not built because replacing a working pipeline with one that requires strictly more setup is only worth doing if the owner specifically wants `match`-managed signing (shared certificates across machines/people, or a pinned certificate rather than one Xcode manages). If that is not a requirement, the existing workflow is the shorter path.
 
-### Decision the owner must make: iCloud Backup
+### Decision the owner made: iCloud Backup — excluded
 
-The SwiftData store lives in Application Support and nothing sets `isExcludedFromBackup` on it, so with iCloud Backup on (the default) **the ledger is uploaded to Apple as part of the device backup and restores onto a new phone.** The About copy was corrected this session to say exactly that.
+When this entry was first written the SwiftData store sat in Application Support with nothing setting `isExcludedFromBackup`, so the ledger was uploaded as part of the device backup, and the About copy was corrected to say exactly that. The owner has since answered the question: **exclude the store from backup.** That landed later the same day — see the session log at the bottom of this file for the implementation and for the CRITICAL bug the change exposed.
 
-Excluding the store from backup would make the stronger "never leaves this device" claim literally true — but Phase 1 has no export, so a lost or broken phone would then destroy the user's entire financial history with no recovery path at all. It is left included deliberately. Revisit this once export exists; the two changes belong together.
+The cost was stated and accepted rather than discovered: Phase 1 has no export, so the device now holds the only copy of the ledger and a lost or broken phone destroys the user's entire financial history with no recovery path. Export is therefore no longer just a backlog item — it is the only recovery path this app will ever have, and it should be revisited together with this decision.
 
 ### Manual QA checklist for the first TestFlight build
 
@@ -131,3 +131,45 @@ Drawn from the review findings — these are the behaviours no test and no valid
 ### Process note
 
 The rate-limit interruption pattern continued through this session. Commits were kept small and frequent for exactly that reason, and that practice should continue.
+
+---
+
+## Session log — 2026-09-16 (later the same day)
+
+**Status: unchanged in shape from the entry above — Phase 1 still has never been compiled or run, and the first macOS CI run is still the next milestone.** What changed is one owner decision and the code implementing it. Working tree clean, `python3 Scripts/validate_all.py` passes.
+
+### The decision
+
+The open question recorded above — whether to leave the SwiftData store inside the iPhone's backup — was answered by the owner: **exclude it.** The cost was stated and accepted up front: with no export in Phase 1 the device holds the only copy of the ledger, and a lost, stolen, wiped or replaced phone destroys the user's entire financial history with no recovery of any kind. Restoring the new phone from a backup will not bring it back. That promotes export from a backlog item to the only recovery path this app can ever have.
+
+### What landed
+
+- `Baseline/Data/Support/BackupExclusion.swift` (new) — sets `isExcludedFromBackup` through `URLResourceValues` and then **reads the value back**, throwing if the filesystem does not confirm it. A privacy claim the code cannot prove is worse than no claim. It reads before it writes, so from the second launch onwards it performs no write at all — the flag is persistent, and a failed rewrite would otherwise deny the user an intact, already-excluded ledger.
+- `Baseline/Data/Schema/StoreLocation.swift` (new) — the store moved off SwiftData's default path into `Application Support/BaselineStore/`, and it is **the directory** that carries the flag. That is the crux of the design: `isExcludedFromBackup` is per-item, and SQLite's `-wal`/`-shm` sidecars are deleted and recreated across checkpoints, so per-file flags silently lapse; a directory flag also covers files SwiftData has not written yet. The type additionally excludes — never deletes — any `default.store` an earlier development build left at the old path.
+- `ModelContainerFactory` — `makePersistentContainer()` now builds `ModelConfiguration(url:cloudKitDatabase: .none)` from that prepared URL, through an extracted `makeConfiguration(storeURL:)` so a test can assert it without opening a container. `.none` rather than the default `.automatic` so that adding an iCloud entitlement for some unrelated reason can never quietly start mirroring the ledger to CloudKit. **Failure policy:** if the directory cannot be created or the exclusion cannot be proven, it throws, which routes into the existing in-memory fallback. Either the store is on disk in a directory proven excluded, or there is no store on disk.
+- `AboutView` — the honest-but-weak copy described in the entry above is now itself wrong, so it was rewritten to the stronger claim, with a sharper statement of the cost in the limitation card. Two words there are load-bearing and documented as such: "folder" rather than "file", and "Nothing you record" rather than "Nothing", because `Library/Preferences/<bundle>.plist` is still in the backup.
+- `StorageUnavailableBanner` gained a cause and `BaselineApp` now logs the underlying error through `os.Logger`. The banner used to tell the user their saved data could not be opened, which would be false if the real cause was a backup-protection failure against a perfectly intact store.
+- Four new test files under `BaselineTests/Persistence/`, 34 cases.
+
+### The CRITICAL the review caught
+
+A `code-reviewer` pass returned one CRITICAL, and it is the kind that only exists once the store is excluded. The seed stamp lives in `UserDefaults`, which **is** still in the device backup, while the store no longer is. So the ordinary "new phone restored from backup" path produces a restored stamp beside an absent store — and `DataSeeder.seedIfNeeded` checked the stamp first and returned early, seeding nothing. That user would have had no accounts, no categories, and permanently no `isSystem` fallback category, which is the destination `CategoryService.delete(_:reassigningTo:)` needs. `RootView` already had a doc comment naming this exact failure as exotic; the exclusion would have made it routine.
+
+The store is now the authority: `seedIfNeeded` asks the store, and the stamp is written and repaired but can never suppress seeding. That ordering is only safe because a seeded store can never become empty — the seed inserts exactly one `isSystem` category and `CategoryService.delete` refuses to delete it. **If a future build ever makes the system category deletable, that guard must become a narrow repair that restores only the fallback category**, or a user who deliberately cleared their categories would find the whole catalogue back on the next launch.
+
+Also from the same review: `BackupExclusion` reads before writing, the legacy-store sweep, `cloudKitDatabase: .none`, and tests that pin the error cases rather than only the happy path.
+
+### Still unverified
+
+Nothing here has been compiled or run — the same Linux constraint as always. On the first macOS CI run, two places where a compile failure is plausible, both one-line fixes:
+
+1. `ModelConfiguration(url:cloudKitDatabase:)` — the overload and whether `.none` is spelled that way.
+2. `ModelConfiguration.url` readable as a non-optional `URL` — used only by the two `ModelContainerFactoryTests` assertions, not by production code.
+
+One behaviour cannot be checked from here at all: whether the `isExcludedFromBackupKey` read-back behaves on the **iOS Simulator**, which is what CI runs. If it does not, the app will sit in the in-memory fallback in every simulator session and it will look like a SwiftData bug rather than this. `BackupExclusionTests`/`StoreLocationTests` failing on the first run is the signal; a green run is the real verification.
+
+Also unverifiable without hardware: device-to-device transfer (Quick Start) is built on the same backup payload and should honour the exclusion, but the About copy asserts it. Worth confirming on a real phone before that copy ships.
+
+### Next step
+
+Unchanged: get the first macOS CI run green. After that, the deferred review findings listed in the entry above, and the two owner decisions — the TestFlight pipeline choice, still open, and export, which this session's decision has just made the most valuable item in the Phase 2 backlog.

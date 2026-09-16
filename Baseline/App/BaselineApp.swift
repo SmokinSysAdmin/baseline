@@ -1,3 +1,4 @@
+import os
 import SwiftData
 import SwiftUI
 
@@ -17,10 +18,11 @@ import SwiftUI
 /// ## What happens here, once
 /// The `ModelContainer` is built exactly once, in `init()`, through
 /// `ModelContainerFactory.makeResilientContainer()` — never with `try!`, and
-/// never with a bare `ModelContainer(...)`. A schema mismatch, a damaged store or
-/// a full disk degrades to an in-memory session with a banner
-/// (``StorageUnavailableBanner``), and only a total SwiftData failure — where even
-/// a memory-backed store cannot be created — reaches the container-free error
+/// never with a bare `ModelContainer(...)`. A schema mismatch, a damaged store, a
+/// full disk, or an unprovable backup exclusion degrades to an in-memory session
+/// with a banner (``StorageUnavailableBanner``) whose copy is chosen by
+/// ``storageFailure(for:)``, and only a total SwiftData failure — where even a
+/// memory-backed store cannot be created — reaches the container-free error
 /// screen below.
 ///
 /// Building it in `init()` rather than in a computed property matters: a computed
@@ -35,11 +37,28 @@ struct BaselineApp: App {
     /// error case cannot be read as "ready with no container": the two states carry
     /// different payloads, and `body` has to handle both.
     private enum LaunchState {
-        /// Normal and degraded launches both land here; `isFallback` says which.
-        case ready(container: ModelContainer, environment: AppEnvironment, isFallback: Bool)
+        /// Normal and degraded launches both land here; `storageFailure` is `nil`
+        /// on a healthy launch and carries the reason on a degraded one.
+        case ready(
+            container: ModelContainer,
+            environment: AppEnvironment,
+            storageFailure: StorageUnavailableBanner.Cause?
+        )
         /// SwiftData could not build any container at all.
         case unavailable(message: String)
     }
+
+    /// The one logger in the app.
+    ///
+    /// A degraded launch is invisible from a TestFlight device otherwise: the
+    /// user sees a banner, and nobody ever sees *why*. `os.Logger` writes to the
+    /// unified log, which a tester can capture with a sysdiagnose and which
+    /// Console.app shows live over a cable — no third-party SDK, nothing sent
+    /// anywhere, and so nothing that contradicts what ``AboutView`` claims.
+    ///
+    /// The subsystem is hard-coded rather than read from `Bundle.main` because a
+    /// `nil` bundle identifier would silently produce an unfilterable log line.
+    private static let logger = Logger(subsystem: "com.example.baseline", category: "storage")
 
     private let settings: any SettingsStore
     private let lockController: AppLockController
@@ -82,16 +101,51 @@ struct BaselineApp: App {
             self.launchState = .ready(
                 container: resolution.container,
                 environment: environment,
-                isFallback: resolution.isFallback
+                storageFailure: Self.storageFailure(for: resolution)
             )
 
-        case .failure:
+        case .failure(let error):
             // The underlying error is deliberately not shown to the user — it is
-            // SwiftData internals — but it is what the copy below is about.
+            // SwiftData internals — but it is what the copy below is about, and it
+            // is the only thing anyone will have to go on when a tester reports
+            // that the app "won't open".
+            Self.logger.error(
+                "No container could be built; the app cannot start. Underlying error: \(String(describing: error), privacy: .public)"
+            )
             self.launchState = .unavailable(
                 message: "The app can't open its data store on this device, so there's nothing it can safely show. Restarting usually clears it; if it doesn't, updating iOS or reinstalling the app will."
             )
         }
+    }
+
+    /// Turns a container resolution into the banner's cause — and logs the
+    /// underlying error, which is the only diagnostic a TestFlight install will
+    /// ever produce for a degraded launch.
+    ///
+    /// The distinction the banner needs is not "what kind of error" in general,
+    /// it is exactly one question: did the store fail to open, or did this app
+    /// *decline* to open a perfectly good store because ``BackupExclusion`` could
+    /// not prove it was out of the device backup? Only the second case is a
+    /// ``BackupExclusion/Failure``, and only in that case is it true that the
+    /// user's existing data is untouched and fine.
+    ///
+    /// Both the localized description and the structural one are logged, on
+    /// purpose: the first is what ``BackupExclusion/Failure/errorDescription``
+    /// writes and reads as a sentence, the second names the enum case and the
+    /// wrapped `NSError` that the sentence flattens away. Between them a bug
+    /// report from a TestFlight device says something useful.
+    private static func storageFailure(
+        for resolution: ModelContainerFactory.Resolution
+    ) -> StorageUnavailableBanner.Cause? {
+        guard resolution.isFallback else { return nil }
+
+        let error = resolution.persistentStoreError
+        let reason = error?.localizedDescription ?? "no error was reported"
+        logger.error(
+            "Persistent store unavailable; running in memory. \(reason, privacy: .public) — \(String(describing: error), privacy: .public)"
+        )
+
+        return error is BackupExclusion.Failure ? .backupProtectionUnavailable : .storeUnreadable
     }
 
     var body: some Scene {
@@ -103,12 +157,12 @@ struct BaselineApp: App {
     @ViewBuilder
     private var content: some View {
         switch launchState {
-        case .ready(let container, let environment, let isFallback):
+        case .ready(let container, let environment, let storageFailure):
             RootView(
                 appEnvironment: environment,
                 router: router,
                 lockController: lockController,
-                storageIsFallback: isFallback
+                storageFailure: storageFailure
             )
             // `.modelContainer(_:)` publishes the container *and* its
             // `mainContext` into the environment, which is what `@Query` in the

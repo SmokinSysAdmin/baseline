@@ -58,13 +58,61 @@ enum ModelContainerFactory {
     /// version to the plan — never to change how the container is
     /// constructed, which would be a change to the one code path that has no
     /// safe rollback.
+    ///
+    /// ## Why the store is not at SwiftData's default location
+    /// ``StoreLocation/prepareStoreURL(fileManager:)`` puts the store inside a
+    /// dedicated directory in Application Support and marks that directory as
+    /// excluded from the device backup, so the ledger is never uploaded in the
+    /// iPhone's iCloud/Finder backup. Moving off the default path is what makes
+    /// a *directory-level* exclusion possible — see ``StoreLocation`` for why
+    /// per-file flags cannot survive SQLite's `-wal`/`-shm` churn. Changing the
+    /// path is safe only because this app has never shipped, so there is no
+    /// user's store anywhere to strand. A store left at the old path by an
+    /// earlier development build is excluded in place by ``StoreLocation``'s
+    /// legacy sweep rather than migrated.
+    ///
+    /// ## Failure policy: refuse the disk rather than risk the backup
+    /// If the directory cannot be created, or the exclusion cannot be applied
+    /// *and proven*, this function throws — and a throw here sends
+    /// ``makeResilientContainer()`` down its existing in-memory fallback path.
+    /// That is the deliberate side of the trade. The owner's decision is that
+    /// the ledger must never sit in a backup, and the fallback container writes
+    /// nothing to disk at all, so the promise holds on every path: either the
+    /// store is on disk in a directory proven excluded, or there is no store on
+    /// disk. The cost is a degraded, non-persisting session with an error
+    /// banner, which the user can see and act on, rather than a durable store
+    /// quietly contradicting what the About screen tells them.
     static func makePersistentContainer() throws -> ModelContainer {
-        let configuration = ModelConfiguration(isStoredInMemoryOnly: false)
+        let storeURL = try StoreLocation.prepareStoreURL()
         return try ModelContainer(
             for: makeSchema(),
             migrationPlan: BaselineMigrationPlan.self,
-            configurations: configuration
+            configurations: makeConfiguration(storeURL: storeURL)
         )
+    }
+
+    /// The on-disk configuration, as a separate function so a test can assert
+    /// what it says without opening a container.
+    ///
+    /// ## Why this is not inlined
+    /// The privacy claim on ``AboutView`` rests on two lines of configuration, and
+    /// inlined they were untestable: a revert of either one would leave the whole
+    /// suite green while the screen went on telling the user their ledger is not
+    /// in their backup. Pulled out here, `ModelContainerFactoryTests` can check
+    /// that the store really is inside a directory ``BackupExclusion`` reports as
+    /// excluded.
+    ///
+    /// ## Why `cloudKitDatabase` is stated
+    /// `ModelConfiguration` defaults it to `.automatic`, which means "mirror this
+    /// store to CloudKit if the app's entitlements allow it". Today this app has
+    /// no iCloud entitlement, so `.automatic` and `.none` behave identically —
+    /// which is exactly the problem. The day anyone adds an iCloud capability for
+    /// an unrelated reason, `.automatic` would start uploading the ledger to
+    /// CloudKit, and nothing in the build, the tests or the UI would say so while
+    /// the About screen kept promising the opposite. `.none` makes the guarantee
+    /// structural rather than a side effect of an entitlements file.
+    static func makeConfiguration(storeURL: URL) -> ModelConfiguration {
+        ModelConfiguration(url: storeURL, cloudKitDatabase: .none)
     }
 
     /// Builds the on-disk container, returning the failure rather than

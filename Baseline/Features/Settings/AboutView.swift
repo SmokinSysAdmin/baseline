@@ -12,24 +12,45 @@ import SwiftUI
 /// to agree — an App Review rejection is the *cheap* outcome of their disagreeing.
 ///
 /// So this screen says only what the manifest already says: Baseline collects
-/// nothing, tracks nothing, and sends nothing anywhere itself.
+/// nothing, tracks nothing, and sends nothing anywhere.
 ///
-/// ## Why the claims stop at "Baseline itself"
+/// ## Why the backup claim can now be made
 ///
-/// The copy used to say "nothing you record is sent anywhere" and "there is nothing
-/// to recover from anywhere either". Both were false in the ordinary configuration.
-/// ``ModelContainerFactory/makePersistentContainer()`` writes the store into
-/// Application Support, nothing in this project sets `isExcludedFromBackup` on it,
-/// and iCloud Backup is on by default for most people — so the ledger *is* uploaded
-/// to Apple as part of the device backup, and it *does* restore onto a new phone.
-/// Every sentence here is therefore scoped to what this app's own code does, which
-/// is the part it can actually vouch for; what the phone does with its own backup is
-/// described rather than promised away.
+/// This copy went through a weaker draft, and the history matters for anyone editing
+/// it. The store used to sit at SwiftData's default location with nothing setting
+/// `isExcludedFromBackup`, so the ledger *was* uploaded in the iPhone's iCloud/Finder
+/// backup — and the copy was rewritten to disclose that rather than deny it.
 ///
-/// Excluding the store from backup would make the first claim true again, and is
-/// deliberately *not* done: with no export in Phase 1 it would mean a lost phone
-/// destroys the user's entire financial history with no recovery of any kind. That
-/// is a product decision, not a copy fix.
+/// The store is no longer there. ``StoreLocation`` places it in a dedicated directory
+/// and ``BackupExclusion`` marks that directory as excluded from the device backup,
+/// verifying the flag by reading it back; ``ModelContainerFactory/makePersistentContainer()``
+/// refuses to open an on-disk store at all if that cannot be proven, falling back to a
+/// memory-only container that writes nothing. So the exclusion holds on every path the
+/// app can actually take, and the screen may say so.
+///
+/// This was an explicit decision by the project owner, taken with the cost in full
+/// view: Phase 1 has no export, so a lost, wiped or replaced phone destroys the user's
+/// entire financial history with no recovery of any kind. That cost is not hidden in a
+/// doc comment — it is the whole of ``limitationCard``, and the copy there was
+/// sharpened rather than softened when the exclusion landed.
+///
+/// ## Two words in ``leadCard`` that are load-bearing
+///
+/// **"folder"**, not "file". The exclusion flag is on the *directory* that holds the
+/// store, never on the store file, and that is the entire design: `isExcludedFromBackup`
+/// is per item, and SQLite deletes and recreates the `-wal` and `-shm` sidecars — which
+/// hold the most recent transactions — so a per-file flag lasts until the next
+/// checkpoint and then quietly stops applying. Copy that describes a flagged *file*
+/// teaches the reader (and the next editor) exactly the model ``StoreLocation`` exists
+/// to prevent.
+///
+/// **"Nothing you record"**, not "Nothing". The ledger directory is out of the backup;
+/// `Library/Preferences/<bundle>.plist` is not, and it holds the app-lock state, the
+/// balances-hidden toggle, the appearance and week-start preferences and the seed
+/// version. None of that is financial and none of it leaves the device by any route
+/// this app controls, but it does ride along in an iCloud backup — so a device-wide
+/// absolute ("nothing is sent anywhere") would be an overclaim on a screen whose whole
+/// value is that it does not make any.
 ///
 /// It deliberately does **not** claim the store is encrypted or that data can be
 /// deleted on request. The first would be a claim about iOS behaviour this app
@@ -42,10 +63,10 @@ import SwiftUI
 /// ## Why the last card is the limitation
 ///
 /// A privacy screen that is all reassurance reads as marketing. The honest cost of
-/// keeping everything local is that there is no export and no way to move a ledger to
-/// a new phone yet — the only copies are the one on this device and whatever the
-/// iPhone's own backup happens to hold. A user deserves to learn that here rather
-/// than when they upgrade.
+/// keeping everything local *and* out of the backup is that this device now holds the
+/// only copy that exists anywhere: there is no export, no way to move a ledger to a
+/// new phone, and nothing to restore from if the phone is gone. A user deserves to
+/// learn that here rather than when they upgrade.
 struct AboutView: View {
 
     var body: some View {
@@ -77,7 +98,7 @@ struct AboutView: View {
                     .foregroundStyle(Palette.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                Text("Every entry, budget, account and category you create is written to this device and read back from it. Baseline itself never sends it anywhere — there is no server and no network code in this app.")
+                Text("Every entry, budget, account and category you create is written to this device and read back from it. Nothing you record is sent anywhere — there is no server and no network code in this app, and the folder your ledger lives in is marked so that your iPhone's own iCloud and Finder backups skip it too.")
                     .font(Typography.body)
                     .foregroundStyle(Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -107,6 +128,12 @@ struct AboutView: View {
                 symbolName: "eye.slash.fill",
                 title: "No analytics, no tracking",
                 detail: "Nothing you tap is measured and no identifier is shared with anyone. There is no third-party analytics or advertising code in this app doing it quietly either."
+            )
+
+            fact(
+                symbolName: "lock.fill",
+                title: "Not in your device backup",
+                detail: "Your ledger is kept in a folder that is marked as excluded, so an iCloud or Finder backup of this iPhone leaves it out — your spending never rides along to Apple with the rest of the device."
             )
         }
     }
@@ -146,7 +173,7 @@ struct AboutView: View {
                     .font(Typography.titleM)
                     .foregroundStyle(Palette.textPrimary)
 
-                Text("There is no export yet, and moving your ledger to another device isn't something this version can do. The only copies are the one on this device and whatever your iPhone's own iCloud Backup keeps of it — so if iCloud Backup is switched off, losing the phone loses the ledger.")
+                Text("This device holds the only copy of your ledger. Keeping it out of your backup is what makes that true — there is no copy with Apple, no copy on a server, and this version has no export and no way to move your data to another phone. If this iPhone is lost, wiped, stolen or replaced, everything you have recorded goes with it, and restoring the phone from a backup will not bring it back.")
                     .font(Typography.body)
                     .foregroundStyle(Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

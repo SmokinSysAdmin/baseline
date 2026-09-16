@@ -3,28 +3,46 @@ import SwiftData
 
 /// Populates an empty store with the first-run accounts and categories.
 ///
-/// ## Idempotent on two independent conditions
-/// `seedIfNeeded` returns early if **either** a `seedVersion` in `UserDefaults`
-/// says this version has already run, **or** a fetch finds any category already
-/// in the store. Both guards, not one, because each covers a failure the other
-/// cannot:
+/// ## The store is the authority; the stamp is only a record
+/// `seedIfNeeded` asks the **store** whether it already has categories, and
+/// nothing else decides. The `seedVersion` in `UserDefaults` is written, and is
+/// repaired when it goes missing, but it is never allowed to *suppress* seeding.
+/// That ordering is the whole point, and it is not free, so it is worth stating
+/// why:
 ///
-/// * **The `UserDefaults` stamp alone is not enough.** It lives outside the store,
-///   so the two can disagree. A user who deletes and reinstalls gets a fresh
-///   store — but on a device restored from a backup, or after the app's container
-///   is restored while defaults are not, the stamp can be present with an empty
-///   store, and the user would launch into an app with no categories at all.
-///   It can also be the other way round: a store restored with data while the
-///   stamp is missing would be seeded a second time, giving the user two of every
-///   category.
-/// * **The existence fetch alone is not enough either.** It is not free — it is a
-///   store round-trip on the launch path — and it cannot distinguish "seeded" from
-///   "the user created a category and deleted everything else". The stamp answers
-///   the question without touching the store on every launch, which is the common
-///   case, and versioning it leaves room for a future seed that adds rows to an
-///   already-seeded store.
+/// * **The stamp lives outside the store, and the device backup treats the two
+///   differently.** `Library/Preferences/<bundle>.plist` is included in the
+///   iPhone's iCloud/Finder backup; the store directory is deliberately excluded
+///   from it (see ``StoreLocation``). So the *ordinary* result of restoring a new
+///   phone from a backup is a restored stamp beside an absent store. A seeder
+///   that trusted the stamp first would return early there and seed nothing —
+///   for ever. That user would have no accounts, no categories, and no `isSystem`
+///   fallback category, which is the destination
+///   ``CategoryService/delete(_:reassigningTo:)`` needs; that service would fall
+///   through its `nil`-destination branch for the life of the install. This is
+///   not an exotic case, it is what happens every time somebody upgrades a phone.
+/// * **Re-seeding an empty store cannot surprise anybody, because a seeded store
+///   can never become empty.** ``CategoryService/delete(_:reassigningTo:)``
+///   refuses to delete a category with `isSystem == true`, nothing else anywhere
+///   in the app deletes a `CategoryRecord`, and no relationship cascades into
+///   one — `CategoryRecord`'s inverses are all `.nullify`. The seed always
+///   inserts exactly one `isSystem` row, so after one successful seed the
+///   existence check can never read `false` again. **The guard order below
+///   depends on that invariant**: if a future build ever makes the system
+///   category deletable, this must become a narrow repair that restores only the
+///   fallback category, not the whole catalogue, or a user who deliberately
+///   cleared their categories would find all seventeen back on the next launch.
+/// * **The cost is one fetch per launch.** `fetchLimit = 1` makes it a single-row
+///   lookup rather than a count, and it is paid once, on a launch that is already
+///   opening a store. That is the right price for not having a permanently
+///   unseeded install.
 ///
-/// And both matter because **this code will be called more than once.** SwiftUI
+/// The stamp is kept because a future seed version that needs to *add* rows to an
+/// already-seeded store has to know what a given store has already seen, and
+/// there is nowhere else that answer is recorded.
+///
+/// ## Called more than once
+/// All of this matters because **this code will be called more than once.** SwiftUI
 /// may initialize an `App` struct or a view more than once, a scene can be
 /// recreated, an iPad can show two windows of the same app, and Xcode Previews run
 /// the very same code path repeatedly against a throwaway container. A single
@@ -67,7 +85,11 @@ struct DataSeeder {
         self.defaults = defaults
     }
 
-    /// Seeds the store if it has never been seeded, and does nothing otherwise.
+    /// Seeds the store if the store itself is empty, and does nothing otherwise.
+    ///
+    /// The `UserDefaults` stamp is deliberately not consulted as a reason to skip
+    /// — see this type's doc comment for the restored-phone failure that makes
+    /// the store the authority.
     ///
     /// - Parameters:
     ///   - context: The container's `mainContext`.
@@ -75,14 +97,12 @@ struct DataSeeder {
     ///     `Date()` default so a test can pin the timestamps; this is the one
     ///     place in the type that reads a clock.
     func seedIfNeeded(context: ModelContext, now: Date = Date()) throws {
-        guard !hasSeededAccordingToDefaults else { return }
-
         if try storeHasCategories(context) {
-            // The store is already populated even though the stamp was missing —
-            // a restored container, or a defaults domain that was reset. Record
-            // the stamp so the next launch skips the fetch, and seed nothing:
-            // adding a second set of categories to a store the user has been
-            // using would be far worse than a redundant fetch.
+            // The store is already populated, whatever the stamp says. Write the
+            // stamp — repairing it if a defaults reset or a fresh install lost
+            // it — and insert nothing: adding a second set of categories to a
+            // store the user has been using would be far worse than a redundant
+            // fetch.
             markSeeded()
             return
         }
@@ -93,17 +113,15 @@ struct DataSeeder {
 
     // MARK: - Private
 
-    private var hasSeededAccordingToDefaults: Bool {
-        defaults.integer(forKey: Self.seedVersionKey) >= Self.currentSeedVersion
-    }
-
     /// Whether any category exists.
     ///
-    /// Categories rather than accounts or transactions: the catalogue guarantees a
-    /// seeded store has categories, a user cannot end up with zero of them by
-    /// ordinary use (`CategoryService.delete` always leaves the system row, which
-    /// it refuses to delete), and `fetchLimit = 1` makes this a single-row lookup
-    /// rather than a count over the table.
+    /// Categories rather than accounts or transactions, because categories are the
+    /// one table with a row that cannot be removed: the seed inserts exactly one
+    /// `isSystem` category and `CategoryService.delete` refuses to delete it, so
+    /// "has categories" is equivalent to "has been seeded" in a way that "has
+    /// accounts" is not — every seeded account can legitimately be deleted.
+    /// `fetchLimit = 1` makes this a single-row lookup rather than a count over
+    /// the table.
     private func storeHasCategories(_ context: ModelContext) throws -> Bool {
         var descriptor = FetchDescriptor<CategoryRecord>()
         descriptor.fetchLimit = 1
