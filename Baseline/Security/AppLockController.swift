@@ -162,7 +162,24 @@ final class AppLockController {
     /// * `.cancelled` → back to `.locked` with **no message**. Cancelling is a
     ///   choice, not a failure; showing "authentication failed" to someone who
     ///   tapped Cancel is the single most common mistake in this flow.
-    /// * `.failed(message)` → back to `.locked` with the message.
+    /// * `.failed(message)` → back to `.locked` with the message, **unless the
+    ///   device can no longer evaluate the policy at all**, in which case this
+    ///   degrades to `.unavailable` and forces the preference off.
+    ///
+    /// ## Why `.failed` has an escape hatch
+    ///
+    /// It is the same rule ``bootstrap()`` states — *if the device cannot verify
+    /// its owner, do not hold the user's records hostage* — applied at the only
+    /// other place the answer can change. Without it there is a real dead end: the
+    /// lock is armed, the user removes their device passcode while the app is
+    /// backgrounded, and on return ``LocalAuthenticator`` fails its own
+    /// `canEvaluatePolicy` guard and reports `.failed`. Sending that to `.locked`
+    /// means every retry fails identically, the settings screen that could switch
+    /// the lock off is *behind* the lock, and Phase 1 has no export — so the only
+    /// ways out are restoring the passcode or deleting the app and the ledger with
+    /// it. The availability check is deliberately live and deliberately *inside*
+    /// the `.failed` arm: an ordinary wrong-face failure still has availability, so
+    /// it still ends at `.locked` with its message, exactly as before.
     ///
     /// The re-entrancy guard matters because two things call this: the lock
     /// screen's `.task` and its Unlock button. Without the guard, a tap landing
@@ -186,6 +203,19 @@ final class AppLockController {
             phase = isLockEnabled ? .locked : .unlocked
 
         case .failed(let message):
+            // The device itself has stopped being able to answer the question —
+            // not "that wasn't your face", but "there is nothing left to ask".
+            // Mirror `bootstrap()`: open the app, force the preference off so the
+            // settings screen stops claiming protection, and drop the message,
+            // which describes a lock the user no longer has.
+            guard authenticator.availability.isAvailable else {
+                lockEnabledMirror = false
+                settings.appLockEnabled = false
+                lastFailureMessage = nil
+                phase = .unavailable
+                return
+            }
+
             lastFailureMessage = message
             phase = isLockEnabled ? .locked : .unlocked
         }
@@ -212,15 +242,23 @@ final class AppLockController {
     ///    from its `.task` when it appears. Prompting from `.active` as well
     ///    produces the double-prompt bug — two sheets for one foregrounding.
     ///
-    /// 4. **Never lock a device that cannot unlock.** Both the `.unavailable`
-    ///    phase and a live availability check are consulted, because availability
-    ///    genuinely changes while the app runs: a user can remove their passcode
-    ///    in Settings and come straight back, and the answer cached at bootstrap
-    ///    would then lock them out for good.
+    /// 4. **Never lock a device that cannot unlock — asked live, every time.**
+    ///    Availability genuinely changes while the app runs, in *both* directions,
+    ///    and only the live check survives both of them. A user can remove their
+    ///    passcode in Settings and come straight back, which a cached answer would
+    ///    miss and lock them out for good. They can equally *add* a passcode after
+    ///    launching without one and then arm the lock from the privacy screen —
+    ///    and the current ``phase`` is still `.unavailable` at that point, because
+    ///    ``bootstrap()`` runs once per appearance and does not re-run on
+    ///    foregrounding. An extra `guard phase != .unavailable` here used to sit
+    ///    above the live check and silently swallowed exactly that case: the
+    ///    toggle read on, the settings screen said "App lock on", and the app
+    ///    never locked. It is gone. The live availability check below enforces the
+    ///    same rule without the stale-phase bypass, so re-adding it would only
+    ///    restore the bug.
     func handleScenePhase(_ newPhase: ScenePhase) {
         guard phase != .authenticating else { return }
         guard newPhase == .background else { return }
-        guard phase != .unavailable else { return }
         guard isLockEnabled else { return }
         guard authenticator.availability.isAvailable else { return }
 

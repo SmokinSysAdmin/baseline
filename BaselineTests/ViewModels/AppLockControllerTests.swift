@@ -138,6 +138,59 @@ final class AppLockControllerTests: XCTestCase {
         XCTAssertEqual(controller.lastFailureMessage, message)
     }
 
+    /// The no-recovery lockout. The lock is armed, the user removes their device
+    /// passcode while the app is backgrounded, and the real authenticator then fails
+    /// its own `canEvaluatePolicy` guard. Sending that to `.locked` would be a dead
+    /// end: every retry fails the same way, the settings screen that could switch the
+    /// lock off is behind the lock, and Phase 1 has no export — the ledger would be
+    /// reachable only by restoring the passcode or not at all.
+    func testAuthenticateFailedWithAvailabilityGoneOpensTheAppAndForcesThePreferenceOff() async {
+        let (controller, authenticator, settings) = makeController(
+            outcomes: [.failed("Biometry is not available.")],
+            appLockEnabled: true
+        )
+        await controller.bootstrap()
+        XCTAssertEqual(controller.phase, .locked)
+
+        authenticator.setAvailability(.unavailable(reason: "Set a device passcode in Settings to turn on the app lock."))
+        await controller.authenticate()
+
+        XCTAssertEqual(
+            controller.phase, .unavailable,
+            "a device that can no longer evaluate the policy must not hold the ledger hostage; staying .locked has no way out"
+        )
+        XCTAssertFalse(
+            settings.appLockEnabled,
+            "the persisted preference must be forced off, the same rule bootstrap() applies"
+        )
+        XCTAssertFalse(controller.isLockEnabled)
+        XCTAssertNil(
+            controller.lastFailureMessage,
+            "the message describes a lock the user no longer has; carrying it into .unavailable would explain the wrong thing"
+        )
+    }
+
+    /// The other half of the rule above: the escape hatch must not fire for an
+    /// ordinary rejected face or fingerprint, which is by far the common `.failed`.
+    /// If it over-triggered, one bad look would silently disarm the lock.
+    func testAuthenticateFailedWithAvailabilityIntactStillStaysLocked() async {
+        let message = "Face ID didn't recognise you. Try again."
+        let (controller, _, settings) = makeController(outcomes: [.failed(message)], appLockEnabled: true)
+        await controller.bootstrap()
+
+        await controller.authenticate()
+
+        XCTAssertEqual(
+            controller.phase, .locked,
+            "a rejected face is not a missing passcode; it must not open the app"
+        )
+        XCTAssertEqual(controller.lastFailureMessage, message)
+        XCTAssertTrue(
+            settings.appLockEnabled,
+            "an ordinary failed attempt must never disarm the lock the user asked for"
+        )
+    }
+
     // MARK: - Scene phase
 
     func testBackgroundLocksAnUnlockedApp() async {
