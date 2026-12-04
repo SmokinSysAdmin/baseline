@@ -58,7 +58,7 @@ struct BaselineApp: App {
     ///
     /// The subsystem is hard-coded rather than read from `Bundle.main` because a
     /// `nil` bundle identifier would silently produce an unfilterable log line.
-    private static let logger = Logger(subsystem: "com.example.baseline", category: "storage")
+    private static let logger = Logger(subsystem: "com.unsecureconnection.baseline", category: "storage")
 
     private let settings: any SettingsStore
     private let lockController: AppLockController

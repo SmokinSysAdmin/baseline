@@ -46,9 +46,10 @@
 #      AppIcon.appiconset containing only a Contents.json and NO images, so
 #      the first upload WILL be rejected until you add one at
 #      Baseline/Resources/Assets.xcassets/AppIcon.appiconset/.
-#   2. PRODUCT_BUNDLE_IDENTIFIER must be changed off the com.example.baseline
-#      placeholder and registered as an App ID, with an app record created in
-#      App Store Connect.
+#   2. PRODUCT_BUNDLE_IDENTIFIER is com.unsecureconnection.baseline. It must
+#      be registered as an App ID, with an app record created in App Store
+#      Connect (store name "Baseline_BK"; the home-screen name stays
+#      "Baseline" via CFBundleDisplayName).
 #   3. DEVELOPMENT_TEAM is deliberately unset in the committed project. The
 #      archive step below injects it from the secret; signing assets are
 #      fetched by Xcode via -allowProvisioningUpdates using the API key, so
