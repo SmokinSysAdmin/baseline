@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.local)",
+      "Read(./**/*.p8)",
+      "Read(./**/AuthKey_*)",
+      "Bash(cat .env*)",
+      "Bash(*.env)",
+      "Bash(*.env.local)"
+    ]
+  }
+}
