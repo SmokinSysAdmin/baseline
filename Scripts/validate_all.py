@@ -67,6 +67,27 @@ def plist_to_python(node: ET.Element):
     return node.text
 
 
+def check_app_icon_image(iconset: Path, filename: object) -> list[str]:
+    """App Store Connect rejects an upload without a 1024x1024 opaque PNG icon,
+    and it only says so at the very end of a TestFlight run."""
+    if not isinstance(filename, str) or not filename:
+        return ["AppIcon.appiconset: the 1024x1024 slot names no image file; App Store Connect rejects the upload"]
+    image = iconset / filename
+    if not image.is_file():
+        return [f"AppIcon.appiconset: slot names {filename!r} but that file is missing"]
+    header = image.read_bytes()[:26]
+    if header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR":
+        return [f"AppIcon.appiconset/{filename}: not a PNG"]
+    width, height = int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
+    errors: list[str] = []
+    if (width, height) != (1024, 1024):
+        errors.append(f"AppIcon.appiconset/{filename}: is {width}x{height}, must be exactly 1024x1024")
+    # Colour types 4 and 6 carry an alpha channel; a tRNS chunk adds one to the rest.
+    if header[25] in (4, 6) or b"tRNS" in image.read_bytes():
+        errors.append(f"AppIcon.appiconset/{filename}: has transparency; App Store icons must be opaque")
+    return errors
+
+
 def check_resources(root: Path) -> list[str]:
     errors: list[str] = []
 
@@ -133,11 +154,7 @@ def check_resources(root: Path) -> list[str]:
                         f"AppIcon.appiconset: slot idiom is {slot.get('idiom')!r}, "
                         "expected 'universal' or 'ios-marketing'"
                     )
-                if "filename" in slot:
-                    errors.append(
-                        "AppIcon.appiconset: slot has a 'filename' key but no image file is shipped; "
-                        "remove it or the asset compiler fails"
-                    )
+                errors.extend(check_app_icon_image(appicon.parent, slot.get("filename")))
             info = data.get("info", {})
             if info.get("author") != "xcode" or info.get("version") != 1:
                 errors.append("AppIcon.appiconset/Contents.json: info must be {author: xcode, version: 1}")
