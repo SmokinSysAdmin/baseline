@@ -173,3 +173,33 @@ Also unverifiable without hardware: device-to-device transfer (Quick Start) is b
 ### Next step
 
 Unchanged: get the first macOS CI run green. After that, the deferred review findings listed in the entry above, and the two owner decisions — the TestFlight pipeline choice, still open, and export, which this session's decision has just made the most valuable item in the Phase 2 backlog.
+
+---
+
+## Session log — 2026-12-06
+
+**Status: Phase 1 is compiled, tested and on TestFlight.** Build `6` (version 1.0) was uploaded by `testflight.yml` run 47698597326. CI on macOS is green (Xcode 26.3, iOS 26.2 simulator). Repo: `github.com/SmokinSysAdmin/baseline` (private); `gh` is authenticated on this machine, so CI logs can be read directly.
+
+### Owner decisions (supersede the open questions in the 2026-09-16 entries)
+
+- **TestFlight pipeline:** the existing `xcodebuild` workflow, not Fastlane/`match`. Decision closed.
+- **Bundle ID** `com.unsecureconnection.baseline`; App Store Connect record **Baseline_BK** (home-screen name stays "Baseline"). Team ID `YD4T283U6C`.
+- **Target architecture for Phase 2:** Supabase + Supabase Auth (Apple, Google, email), offline-first iOS with sync (PowerSync proposed, not yet confirmed), a web UI at `unsecureconnection.com`, family-only, **shared household** ledger. This reverses the "local only" Phase 1 scope and largely moots the backup-exclusion decision. **The owner said not to start Phase 2 yet.**
+- **Secrets:** never in chat. App Store Connect values live only in GitHub secrets; local values go in a gitignored `.env` (template `.env.example`) that `.claude/settings.json` denies Claude read access to.
+
+### What the first macOS runs found
+
+1. 17 `.gitkeep` files collided in the app bundle (synchronized folders copy resources flat). Removed; `validate_all.py` now flags duplicate resource names.
+2. Test-only compile errors: optional `Double` in accuracy asserts, out-of-order `makeBudget` arguments.
+3. On the iOS 26 simulator `resourceValues` returns empty instead of throwing for a missing file; `BackupExclusion.isExcluded` now checks reachability first.
+4. Signing: archive is built `CODE_SIGNING_ALLOWED=NO` (a Development profile needs a registered device; the team has none) and the export step signs for `app-store-connect`. **The App Store Connect API key must have the Admin role** — App Manager fails with "Cloud signing permission error".
+5. `altool` exits 0 on a rejected package; validate/upload steps now grep its output.
+6. The supplied icon was 1026x1026 with a 2px border; cropped and padded to exactly 1024x1024 without resampling. The validator now requires an opaque 1024x1024 PNG.
+
+### Known follow-ups (not blocking)
+
+- Swift 6 warnings: `RecurringPostingService.swift:67` and `DataSeederTests.swift:63` (main-actor static referenced from a default argument); `ScopeSelector.swift:45` unused `insert` result.
+- `actions/checkout@v4` / `upload-artifact@v4` run on deprecated Node 20.
+- altool warns that from April 2027 uploads need the iOS 27 SDK (Xcode 27) — bump the runner image before then.
+- README still describes the bundle ID as a placeholder (not edited without owner permission).
+- The manual QA checklist in the 2026-09-16 entry has not been run yet.
