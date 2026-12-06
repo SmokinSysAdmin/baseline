@@ -286,11 +286,18 @@ jobs:
           echo "IPA_PATH=$IPA" >> "$GITHUB_ENV"
           # Catches the missing-1024x1024-icon rejection here rather than after
           # a full upload.
+          # altool exits 0 even when Apple rejects the package, so the verdict
+          # is read from its output instead of its exit status.
+          LOG="$RUNNER_TEMP/altool-validate.log"
           xcrun altool --validate-app \
             --type ios \
             --file "$IPA" \
             --apiKey "$KEY_ID" \
-            --apiIssuer "$ISSUER_ID"
+            --apiIssuer "$ISSUER_ID" 2>&1 | tee "$LOG"
+          if grep -qE "VERIFY FAILED|Failed to validate" "$LOG"; then
+            echo "::error::App Store Connect rejected the package - see the errors above."
+            exit 1
+          fi
 
       - name: Upload to TestFlight
         if: steps.preflight.outputs.ready == 'true' && github.event.inputs.dry_run != 'true'
@@ -299,11 +306,17 @@ jobs:
           ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
         run: |
           set -euo pipefail
+          # Same exit-status caveat as the validate step.
+          LOG="$RUNNER_TEMP/altool-upload.log"
           xcrun altool --upload-app \
             --type ios \
             --file "$IPA_PATH" \
             --apiKey "$KEY_ID" \
-            --apiIssuer "$ISSUER_ID"
+            --apiIssuer "$ISSUER_ID" 2>&1 | tee "$LOG"
+          if grep -qE "UPLOAD FAILED|Failed to upload" "$LOG"; then
+            echo "::error::The upload to App Store Connect failed - see the errors above."
+            exit 1
+          fi
           {
             echo
             echo "Uploaded build \`$BUILD_NUMBER\` to TestFlight. Processing in App Store Connect takes a few minutes."
