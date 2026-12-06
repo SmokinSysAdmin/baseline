@@ -125,7 +125,7 @@ final class BudgetProgressCalculatorTests: XCTestCase {
         XCTAssertEqual(line?.state, .nearLimit)
     }
 
-    func testFractionOneCentUnderThresholdIsUnder() {
+    func testFractionOneCentUnderThresholdIsUnder() throws {
         let categoryID = UUID()
         let limit = SnapshotFixtures.makeBudgetLimit(limit: Money(minorUnits: 10_000), categoryID: categoryID)
         let budget = SnapshotFixtures.makeBudget(startMonth: month, limits: [limit])
@@ -137,7 +137,7 @@ final class BudgetProgressCalculatorTests: XCTestCase {
         let line = report?.lines[0]
 
         // 7999/10000 == 0.7999 (Python-verified), just under 0.80.
-        XCTAssertEqual(line?.fraction, 0.7999, accuracy: 0.00001)
+        XCTAssertEqual(try XCTUnwrap(line?.fraction), 0.7999, accuracy: 0.00001)
         XCTAssertEqual(line?.state, .under)
     }
 

@@ -39,21 +39,21 @@ final class BudgetRecurrenceWindowTests: XCTestCase {
 
     func testRepeatingBudgetWithNoEndMonthIsInactiveBeforeStartMonth() {
         let startMonth = MonthKey(year: 2027, month: 3)
-        let budget = SnapshotFixtures.makeBudget(startMonth: startMonth, repeatsMonthly: true, endMonth: nil)
+        let budget = SnapshotFixtures.makeBudget(startMonth: startMonth, endMonth: nil, repeatsMonthly: true)
 
         XCTAssertFalse(isActive(budget, in: startMonth.previous))
     }
 
     func testRepeatingBudgetWithNoEndMonthIsActiveAtStartMonth() {
         let startMonth = MonthKey(year: 2027, month: 3)
-        let budget = SnapshotFixtures.makeBudget(startMonth: startMonth, repeatsMonthly: true, endMonth: nil)
+        let budget = SnapshotFixtures.makeBudget(startMonth: startMonth, endMonth: nil, repeatsMonthly: true)
 
         XCTAssertTrue(isActive(budget, in: startMonth))
     }
 
     func testRepeatingBudgetWithNoEndMonthIsActiveYearsLater() {
         let startMonth = MonthKey(year: 2027, month: 3)
-        let budget = SnapshotFixtures.makeBudget(startMonth: startMonth, repeatsMonthly: true, endMonth: nil)
+        let budget = SnapshotFixtures.makeBudget(startMonth: startMonth, endMonth: nil, repeatsMonthly: true)
 
         XCTAssertTrue(isActive(budget, in: MonthKey(year: 2035, month: 6)))
     }

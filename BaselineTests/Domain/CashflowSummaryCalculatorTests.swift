@@ -22,7 +22,7 @@ final class CashflowSummaryCalculatorTests: XCTestCase {
 
     // MARK: - summary: income only
 
-    func testIncomeOnlyProducesFullIncomeAndSavingsRateOfOne() {
+    func testIncomeOnlyProducesFullIncomeAndSavingsRateOfOne() throws {
         let a = SnapshotFixtures.makeTransaction(amount: Money(minorUnits: 1_000), kind: .income, date: midMonth)
         let b = SnapshotFixtures.makeTransaction(amount: Money(minorUnits: 500), kind: .income, date: midMonth)
         let result = calculator.summary(transactions: [a, b], in: range)
@@ -30,7 +30,7 @@ final class CashflowSummaryCalculatorTests: XCTestCase {
         XCTAssertEqual(result.income, Money(minorUnits: 1_500))
         XCTAssertEqual(result.expenses, .zero)
         XCTAssertEqual(result.net, Money(minorUnits: 1_500))
-        XCTAssertEqual(result.savingsRate, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(result.savingsRate), 1.0, accuracy: 0.0001)
     }
 
     // MARK: - summary: expenses only
@@ -50,26 +50,26 @@ final class CashflowSummaryCalculatorTests: XCTestCase {
 
     // MARK: - summary: mixed, positive net
 
-    func testMixedTransactionsWithPositiveNet() {
+    func testMixedTransactionsWithPositiveNet() throws {
         // $20.00 income - $8.00 expense = $12.00 net; rate 1200/2000 = 0.6.
         let income = SnapshotFixtures.makeTransaction(amount: Money(minorUnits: 2_000), kind: .income, date: midMonth)
         let expense = SnapshotFixtures.makeTransaction(amount: Money(minorUnits: 800), kind: .expense, date: midMonth)
         let result = calculator.summary(transactions: [income, expense], in: range)
 
         XCTAssertEqual(result.net, Money(minorUnits: 1_200))
-        XCTAssertEqual(result.savingsRate, 0.6, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(result.savingsRate), 0.6, accuracy: 0.0001)
     }
 
     // MARK: - summary: mixed, negative net
 
-    func testMixedTransactionsWithNegativeNet() {
+    func testMixedTransactionsWithNegativeNet() throws {
         // $5.00 income - $9.00 expense = -$4.00 net; rate -400/500 = -0.8.
         let income = SnapshotFixtures.makeTransaction(amount: Money(minorUnits: 500), kind: .income, date: midMonth)
         let expense = SnapshotFixtures.makeTransaction(amount: Money(minorUnits: 900), kind: .expense, date: midMonth)
         let result = calculator.summary(transactions: [income, expense], in: range)
 
         XCTAssertEqual(result.net, Money(minorUnits: -400))
-        XCTAssertEqual(result.savingsRate, -0.8, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(result.savingsRate), -0.8, accuracy: 0.0001)
     }
 
     // MARK: - Sign convention: expenses is a positive magnitude
@@ -86,14 +86,14 @@ final class CashflowSummaryCalculatorTests: XCTestCase {
 
     // MARK: - savingsRate: income 1000, net 250 -> 0.25
 
-    func testSavingsRateForIncomeOneThousandAndNetTwoHundredFifty() {
+    func testSavingsRateForIncomeOneThousandAndNetTwoHundredFifty() throws {
         // expenses = income - net = 1000 - 250 = 750.
         let income = SnapshotFixtures.makeTransaction(amount: Money(minorUnits: 1_000), kind: .income, date: midMonth)
         let expense = SnapshotFixtures.makeTransaction(amount: Money(minorUnits: 750), kind: .expense, date: midMonth)
         let result = calculator.summary(transactions: [income, expense], in: range)
 
         XCTAssertEqual(result.net, Money(minorUnits: 250))
-        XCTAssertEqual(result.savingsRate, 0.25, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(result.savingsRate), 0.25, accuracy: 0.0001)
     }
 
     // MARK: - savingsRate: nil specifically when income is zero
