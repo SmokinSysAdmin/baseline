@@ -128,6 +128,10 @@ enum BackupExclusion {
         // A freshly constructed URL carries no cached resource values, so this
         // reports what is on disk rather than what a previous call set.
         let probe = URL(fileURLWithPath: url.path)
+        // Not optional: on the iOS 26 simulator `resourceValues` returns an
+        // empty result for a missing item instead of throwing, which would read
+        // as a confident `false`. Reachability throws the filesystem's own error.
+        _ = try probe.checkResourceIsReachable()
         let values = try probe.resourceValues(forKeys: [.isExcludedFromBackupKey])
         return values.isExcludedFromBackup ?? false
     }
