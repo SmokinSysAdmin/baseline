@@ -178,6 +178,29 @@ def check_resources(root: Path) -> list[str]:
                 "Info.plist in a synchronized folder is misclassified as a resource"
             )
 
+    # -- no two resources with the same name in one synchronized folder ---- #
+    # Every non-source file in a synchronized folder is copied flat into the
+    # bundle root, so two files with the same name (the classic case: a
+    # .gitkeep in each subfolder) fail the build with "Multiple commands
+    # produce". Asset catalogs are compiled as a unit, so their contents
+    # are exempt.
+    for name in ("Baseline", "BaselineTests"):
+        directory = root / name
+        if not directory.is_dir():
+            continue
+        seen: dict[str, Path] = {}
+        for path in sorted(p for p in directory.rglob("*") if p.is_file()):
+            rel = path.relative_to(directory)
+            if path.suffix == ".swift" or any(part.endswith(".xcassets") for part in rel.parts):
+                continue
+            if path.name in seen:
+                errors.append(
+                    f"{path.relative_to(root)}: same file name as {seen[path.name].relative_to(root)}; "
+                    "both are copied to the bundle root and collide"
+                )
+            else:
+                seen[path.name] = path
+
     # -- workspace ---------------------------------------------------------- #
     workspace = root / "Baseline.xcodeproj/project.xcworkspace/contents.xcworkspacedata"
     if workspace.is_file():
