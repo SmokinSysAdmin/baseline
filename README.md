@@ -291,9 +291,10 @@ These are outside CI and nobody else can do them for you.
 2. **An App Store Connect API key with the App Manager role.** Create it on the Team
    Keys page. **The `.p8` file downloads exactly once** — if you lose it, revoke the
    key and create a new one.
-3. **Change `PRODUCT_BUNDLE_IDENTIFIER`.** It is currently the placeholder
-   `com.example.baseline`. Change it, register it as an App ID at
-   developer.apple.com, and create the matching app record in App Store Connect.
+3. **Set `PRODUCT_BUNDLE_IDENTIFIER`.** *Done:* it is
+   `com.unsecureconnection.baseline` (tests: `com.unsecureconnection.baseline.tests`),
+   registered as an App ID at developer.apple.com, with the matching App Store
+   Connect app record **Baseline_BK**.
 4. **Add a 1024×1024 marketing icon.** The shipped
    `Baseline/Resources/Assets.xcassets/AppIcon.appiconset/` contains only a
    `Contents.json` and **no image files**, so the first upload **will be rejected**
