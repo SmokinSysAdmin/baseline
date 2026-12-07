@@ -7,10 +7,9 @@ app.
 
 This is the Phase 1 MVP.
 
-> **Status: never compiled or run.** The Swift sources, tests and Xcode project in
-> this repository were authored on Linux, where no Swift toolchain exists. No part
-> of this app has been through a compiler yet. See
-> [Status and honest caveats](#status-and-honest-caveats).
+> **Status: on TestFlight.** Authored on Linux, built and tested on macOS CI, and
+> delivered through TestFlight (build 7). The manual QA checklist passed on the
+> owner's iPhone. See [Status and honest caveats](#status-and-honest-caveats).
 
 ---
 
@@ -61,8 +60,10 @@ items and recent activity, each row pushing onto the Home tab's own stack.
 
 **App lock.** Face ID / Touch ID with device-passcode fallback
 (`LAPolicy.deviceOwnerAuthentication`, not the biometrics-only policy), re-arming
-on background, plus an opaque privacy cover drawn during the `.inactive` phase so
-the app-switcher snapshot does not show balances.
+on background, plus an opaque privacy cover so the app-switcher snapshot does not
+show balances. The cover is shown in its own window above everything the app
+presents, so an open sheet (a half-typed transaction, say) is covered too. It
+applies whether or not the lock is on.
 
 **Privacy mask.** A "hide balances" toggle that replaces every amount on screen
 with a shielded placeholder.
@@ -91,11 +92,6 @@ them the hard way.
 - **No multi-currency conversion.** Money is never summed across currencies.
   Totals are reported as one line per currency; there are no exchange rates.
 - **No widgets, no notifications, no Siri Shortcuts.**
-- **The privacy cover does not extend over a presented sheet.** The cover is a
-  window-content overlay; a SwiftUI `.sheet` is hosted in a separate presentation
-  container above it, so with a sheet open the cover renders underneath it and the
-  app-switcher snapshot can still show the sheet's contents. Affects every sheet in
-  the app. Deferred to Phase 2.
 
 ---
 
@@ -309,13 +305,13 @@ team ID never lands in the repo.
 
 ## Status and honest caveats
 
-Phase 1 is feature-complete **on paper**. Every screen is written, every tab is
-wired to a real view, the tests are written — and none of it has ever been through
-a compiler, because the machine it was written on has no Swift toolchain.
+Phase 1 is feature-complete, builds and passes its unit tests on the macOS CI
+runners (Xcode 26.3, iOS 26 simulator), and is on TestFlight. The manual QA
+checklist (lock behaviour, the privacy cover over sheets, theme repaint, Face ID,
+net worth) has been run on a real iPhone and passes.
 
-**The next milestone is the first macOS CI run, and it should be expected to surface
-compile errors.** Until that run is green, treat every claim in this README about
-runtime behaviour as *intended* behaviour.
+Apple will require the iOS 27 SDK (Xcode 27) for uploads from April 2027, so the
+runner's Xcode has to be bumped before then.
 
 Three navigation destinations still render a placeholder, because the screens behind
 them do not exist: `LedgerRoute.categoryLedger`, `InsightsRoute.categoryDetail`, and
