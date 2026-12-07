@@ -14,10 +14,15 @@ import SwiftData
 /// its original id, which is what makes a second run harmless: rows that already
 /// exist are skipped.
 ///
-/// ## What it never does
-/// It never deletes or changes the old store. The file stays on the phone, out of
-/// the backup as before, so nothing is lost if the import is interrupted or turns
-/// out to be wrong.
+/// ## When the old store is removed
+/// Only after a successful import, when every row is in the household's
+/// database. Until then it is never changed, so nothing is lost if the import
+/// is interrupted. Deleting it then means a later sign-in on this phone, by
+/// anyone, cannot read the old ledger.
+///
+/// ## Whose decision it is
+/// The import-or-not answer is remembered per signed-in user, so a different
+/// family member signing in on this phone is not told it was already decided.
 @MainActor
 struct LegacyLedgerImporter {
 
@@ -35,31 +40,40 @@ struct LegacyLedgerImporter {
 
     private let defaults: UserDefaults
     private let fileManager: FileManager
+    private let decidedKey: String
 
-    init(defaults: UserDefaults = .standard, fileManager: FileManager = .default) {
+    init(userID: UUID, defaults: UserDefaults = .standard, fileManager: FileManager = .default) {
         self.defaults = defaults
         self.fileManager = fileManager
+        self.decidedKey = "baseline.legacyImport.decided.\(userID.ledgerText)"
     }
 
-    static let decidedKey = "baseline.legacyImport.decided"
+    /// Whether this user has already imported, declined, or had nothing to import.
+    var isDecided: Bool { defaults.bool(forKey: decidedKey) }
 
-    /// Whether the user has already imported or declined.
-    var isDecided: Bool { defaults.bool(forKey: Self.decidedKey) }
-
-    func markDecided() { defaults.set(true, forKey: Self.decidedKey) }
+    func markDecided() { defaults.set(true, forKey: decidedKey) }
 
     /// How much the old store holds that the household does not, or `nil` when
     /// there is no old store or nothing left to bring over.
     func pendingSummary(for writer: LedgerWriter) async -> Summary? {
-        guard !isDecided, let container = openLegacyStore() else { return nil }
+        guard !isDecided else { return nil }
+        guard let container = openLegacyStore() else {
+            markDecided()
+            return nil
+        }
         do {
             let snapshot = try LegacySnapshot(context: container.mainContext)
-            let summary = try await writer.write("preview legacy import") { tx in
-                try LegacyImportPlan(legacy: snapshot, tx: tx).summary
+            let summary = try await writer.write("preview legacy import") { tx -> LegacyLedgerImporter.Summary? in
+                // The household's own categories have to be on the phone to
+                // match against, or every starter category would be duplicated.
+                guard try LegacyImportPlan.householdIsSynced(tx) else { return nil }
+                return try LegacyImportPlan(legacy: snapshot, tx: tx).summary
             }
+            guard let summary else { return nil }
+            if summary.isEmpty { markDecided() }
             return summary.isEmpty ? nil : summary
         } catch {
-            Self.logger.error("Reading the old ledger failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("Reading the old ledger failed: \(String(describing: error), privacy: .private)")
             return nil
         }
     }
@@ -69,32 +83,47 @@ struct LegacyLedgerImporter {
         guard let container = openLegacyStore() else { return Summary() }
         let snapshot = try LegacySnapshot(context: container.mainContext)
         let summary = try await writer.write("import legacy ledger") { tx in
+            guard try LegacyImportPlan.householdIsSynced(tx) else {
+                throw ServiceError.refused(reason: "Your household hasn't finished syncing yet. Try again in a moment.")
+            }
             let plan = try LegacyImportPlan(legacy: snapshot, tx: tx)
             try plan.apply(tx)
             return plan.summary
         }
         markDecided()
+        removeLegacyStore()
         return summary
     }
 
     // MARK: - Private
 
+    private var legacyDirectory: URL? {
+        fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent(StoreLocation.directoryName, isDirectory: true)
+    }
+
     /// Opens the pre-sync store only if its file already exists; never creates one.
     private func openLegacyStore() -> ModelContainer? {
         guard
-            let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first,
-            fileManager.fileExists(
-                atPath: support
-                    .appendingPathComponent(StoreLocation.directoryName, isDirectory: true)
-                    .appendingPathComponent(StoreLocation.storeFileName)
-                    .path
-            )
+            let directory = legacyDirectory,
+            fileManager.fileExists(atPath: directory.appendingPathComponent(StoreLocation.storeFileName).path)
         else { return nil }
         do {
             return try ModelContainerFactory.makePersistentContainer()
         } catch {
-            Self.logger.error("Opening the old ledger failed: \(String(describing: error), privacy: .public)")
+            Self.logger.error("Opening the old ledger failed: \(String(describing: error), privacy: .private)")
             return nil
+        }
+    }
+
+    /// Deletes the old store's folder, sidecar files and all. Its contents are
+    /// in the household now. A failure is logged and otherwise harmless.
+    private func removeLegacyStore() {
+        guard let directory = legacyDirectory else { return }
+        do {
+            try fileManager.removeItem(at: directory)
+        } catch {
+            Self.logger.error("Removing the old ledger failed: \(String(describing: error), privacy: .private)")
         }
     }
 }

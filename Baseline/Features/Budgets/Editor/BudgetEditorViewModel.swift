@@ -61,7 +61,9 @@ final class BudgetEditorViewModel {
     /// While a save is in flight, so a second tap cannot save twice.
     private(set) var isSaving = false
 
-    let intent: Intent
+    /// Becomes `.edit` once a new budget is created, so a retry after a
+    /// failed limit save updates that budget instead of creating a second one.
+    private(set) var intent: Intent
 
     /// What the amount fields are denominated in — a limit is only comparable to
     /// spend in the same currency.
@@ -258,7 +260,9 @@ final class BudgetEditorViewModel {
         do {
             switch intent {
             case .create:
-                try await applyLimits(to: try await budgetService.create(draft))
+                let id = try await budgetService.create(draft)
+                intent = .edit(id)
+                try await applyLimits(to: id)
             case .edit(let id):
                 try await budgetService.update(id, with: draft)
                 try await applyLimits(to: id)

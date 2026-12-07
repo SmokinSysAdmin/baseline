@@ -144,7 +144,12 @@ struct SignInView: View {
 
     private static func randomNonce() -> String {
         var bytes = [UInt8](repeating: 0, count: 32)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        // A predictable nonce would defeat its purpose; fall back to the
+        // system's other secure generator rather than continue without one.
+        guard status == errSecSuccess else {
+            return (0..<4).map { _ in UUID().uuidString }.joined()
+        }
         return bytes.map { String(format: "%02x", $0) }.joined()
     }
 

@@ -119,11 +119,4 @@ enum LedgerSchema {
     static let schema = Schema(tables: [
         households, accounts, categories, recurringRules, transactions, budgets, budgetLimits, uploadRejections,
     ])
-
-    /// Columns stored as 0/1 locally that are `boolean` in Postgres. Uploads
-    /// convert them back, because PostgREST will not cast a JSON number to a
-    /// boolean column.
-    static let booleanColumns: Set<String> = [
-        "is_archived", "is_system", "is_active", "auto_post", "repeats_monthly",
-    ]
 }

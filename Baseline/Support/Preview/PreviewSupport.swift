@@ -28,7 +28,7 @@ enum PreviewSupport {
     static let ledger: LedgerContext = {
         let database = PowerSyncDatabase(schema: LedgerSchema.schema, dbFilename: ":memory:")
         let store = LedgerStore(database: database, householdID: householdID)
-        let context = LedgerContext(database: database, householdID: householdID, store: store)
+        let context = LedgerContext(database: database, householdID: householdID, userID: UUID(), store: store)
         Task {
             try? await insertSampleData(into: database)
             store.start()

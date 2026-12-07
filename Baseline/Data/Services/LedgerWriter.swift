@@ -13,6 +13,7 @@ struct LedgerWriter: Sendable {
 
     let database: any PowerSyncDatabaseProtocol
     let householdID: UUID
+    var gate = LedgerGate()
 
     /// Runs `body` in a write transaction. A ``ServiceError`` thrown by `body`
     /// rolls the transaction back and reaches the caller unchanged, however
@@ -21,6 +22,9 @@ struct LedgerWriter: Sendable {
         _ operation: String,
         _ body: @escaping @Sendable (LedgerTransaction) throws -> Value
     ) async throws -> Value {
+        guard gate.isOpen else {
+            throw ServiceError.refused(reason: "You've signed out, so this change wasn't saved.")
+        }
         let household = householdID.ledgerText
         let refusal = ServiceErrorBox()
         do {

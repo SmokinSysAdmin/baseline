@@ -1,3 +1,4 @@
+import Supabase
 import SwiftUI
 
 /// The shared household: its name, inviting a family member, and signing out.
@@ -15,6 +16,7 @@ struct HouseholdSettingsSection: View {
     @State private var isCreatingInvite = false
     @State private var isConfirmingSignOut = false
     @State private var errorMessage: String?
+    @State private var unsyncedChanges = 0
 
     var body: some View {
         SwiftUI.Section {
@@ -32,7 +34,10 @@ struct HouseholdSettingsSection: View {
             .settingsRowChrome()
 
             Button {
-                isConfirmingSignOut = true
+                Task {
+                    unsyncedChanges = await appEnvironment.session?.unsyncedChangeCount() ?? 0
+                    isConfirmingSignOut = true
+                }
             } label: {
                 row(title: "Sign out", symbol: "rectangle.portrait.and.arrow.right")
             }
@@ -64,7 +69,11 @@ struct HouseholdSettingsSection: View {
             }
             Button("Stay signed in", role: .cancel) {}
         } message: {
-            Text("The household's data stays safe on the server. Changes not yet synced from this phone will be lost.")
+            if unsyncedChanges > 0 {
+                Text("\(unsyncedChanges) change\(unsyncedChanges == 1 ? " hasn't" : "s haven't") reached your household yet and will be lost. Connect to the internet and wait a moment first to keep \(unsyncedChanges == 1 ? "it" : "them").")
+            } else {
+                Text("Everything on this phone has synced. Your household's ledger stays safe on the server.")
+            }
         }
     }
 
@@ -90,6 +99,8 @@ struct HouseholdSettingsSection: View {
         do {
             inviteCode = try await session.makeInviteCode()
             errorMessage = nil
+        } catch let error as PostgrestError where error.code == "42501" {
+            errorMessage = "Only the person who set up the household can invite people."
         } catch {
             errorMessage = "Couldn't create an invite. You need to be online to invite someone."
         }

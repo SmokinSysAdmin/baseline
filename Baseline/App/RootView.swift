@@ -59,6 +59,8 @@ struct RootView: View {
             SignInView(session: session)
         case .choosingHousehold:
             HouseholdSetupView(session: session)
+        case .householdLookupFailed:
+            HouseholdLookupFailedView(session: session)
         case .ready(let ledger):
             SignedInRoot(
                 ledger: ledger,
@@ -120,6 +122,8 @@ private struct SignedInRoot: View {
                 .padding(.top, Spacing.s)
             }
 
+            syncProblems
+
             MainTabView(
                 router: router,
                 appEnvironment: appEnvironment,
@@ -142,7 +146,9 @@ private struct SignedInRoot: View {
         ) { _ in
             Button("Add to household") { Task { await importLegacy() } }
             Button("Not now", role: .cancel) {}
-            Button("Don't add it", role: .destructive) { LegacyLedgerImporter().markDecided() }
+            Button("Don't add it", role: .destructive) {
+                LegacyLedgerImporter(userID: appEnvironment.ledgerContext.userID).markDecided()
+            }
         } message: { summary in
             Text(Self.describe(summary))
         }
@@ -161,12 +167,34 @@ private struct SignedInRoot: View {
         }
     }
 
+    /// Problems the user must hear about: changes the server refused, and a
+    /// ledger that stopped refreshing.
+    @ViewBuilder
+    private var syncProblems: some View {
+        let ledger = appEnvironment.ledger
+        if !ledger.rejectedChanges.isEmpty {
+            let count = ledger.rejectedChanges.count
+            ErrorBanner(
+                message: "\(count) change\(count == 1 ? "" : "s") from this phone couldn't be saved to your household, usually because another phone deleted what \(count == 1 ? "it" : "they") referred to. Please re-enter \(count == 1 ? "it" : "them") if still needed."
+            ) {
+                Task { await ledger.clearRejectedChanges() }
+            }
+            .padding(.horizontal, Spacing.screenMargin)
+            .padding(.top, Spacing.s)
+        }
+        if ledger.failure != nil || ledger.unreadableRowCount > 0 {
+            ErrorBanner(message: "Part of your ledger couldn't be loaded on this phone. Close Baseline and open it again; if this keeps happening, update the app.")
+                .padding(.horizontal, Spacing.screenMargin)
+                .padding(.top, Spacing.s)
+        }
+    }
+
     /// Offers, once, to copy a ledger recorded before sync into the household.
     ///
     /// Waits for the first sync so the household's own categories and accounts
     /// are on the phone to match against; offline, the offer simply comes later.
     private func offerLegacyImport() async {
-        let importer = LegacyLedgerImporter()
+        let importer = LegacyLedgerImporter(userID: appEnvironment.ledgerContext.userID)
         guard !importer.isDecided else { return }
         do {
             try await appEnvironment.ledgerContext.database.waitForFirstSync()
@@ -178,9 +206,10 @@ private struct SignedInRoot: View {
 
     private func importLegacy() async {
         do {
-            let summary = try await LegacyLedgerImporter().importAll(into: appEnvironment.ledgerContext.writer)
+            let summary = try await LegacyLedgerImporter(userID: appEnvironment.ledgerContext.userID)
+                .importAll(into: appEnvironment.ledgerContext.writer)
             importResult = "Added " + Self.describe(summary, prefix: false)
-                + ". The copy kept on this phone from before is unchanged."
+                + "."
         } catch let serviceError as ServiceError {
             launchFailureMessage = serviceError.message
         } catch {

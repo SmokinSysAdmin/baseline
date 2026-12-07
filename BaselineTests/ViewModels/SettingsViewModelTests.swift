@@ -380,6 +380,7 @@ final class SettingsViewModelTests: XCTestCase {
         let ledger = LedgerContext(
             database: database,
             householdID: household,
+            userID: UUID(),
             store: LedgerStore(database: database, householdID: household)
         )
         let store = InMemorySettingsStore(

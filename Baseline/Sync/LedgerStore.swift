@@ -39,6 +39,16 @@ final class LedgerStore {
     /// Set when a watch query fails. The lists keep their last good contents.
     private(set) var failure: String?
 
+    /// Changes the server refused for good, kept on this phone so they are
+    /// never silently lost. See ``LedgerUploader``.
+    private(set) var rejectedChanges: [RejectedChange] = []
+
+    /// How many rows were left out because they could not be read. Never
+    /// expected; it means the server sent something this version cannot parse.
+    var unreadableRowCount: Int { unreadableRows.values.reduce(0, +) }
+
+    private var unreadableRows: [String: Int] = [:]
+
     let householdID: UUID
 
     @ObservationIgnored private let database: any PowerSyncDatabaseProtocol
@@ -66,10 +76,13 @@ final class LedgerStore {
             store.categories = rows.sorted { ($0.sortIndex, $0.name) < ($1.sortIndex, $1.name) }
         }
         watch(LedgerQueries.transactionsSQL, household, LedgerQueries.transaction) { store, rows in
-            store.transactions = rows.sorted { $0.date > $1.date }
+            // The id breaks ties so entries on the same instant never swap places.
+            store.transactions = rows.sorted { ($0.date, $0.id.uuidString) > ($1.date, $1.id.uuidString) }
         }
         watch(LedgerQueries.recurringRulesSQL, household, LedgerQueries.recurringRule) { store, rows in
-            let sorted = rows.sorted { $0.nextDueDate < $1.nextDueDate }
+            let sorted = rows.sorted {
+                ($0.nextDueDate, $0.rule.id.uuidString) < ($1.nextDueDate, $1.rule.id.uuidString)
+            }
             store.recurringRules = sorted.map(\.rule)
             store.nextDueDates = Dictionary(sorted.map { ($0.rule.id, $0.nextDueDate) }, uniquingKeysWith: { first, _ in first })
         }
@@ -77,10 +90,18 @@ final class LedgerStore {
             store.budgetRows = rows
             store.budgets = LedgerQueries.assembleBudgets(rows, limits: store.limitRows)
         }
+        watch(RejectedChange.sql, nil, { try RejectedChange($0) }) { store, rows in
+            store.rejectedChanges = rows.sorted { $0.createdAt > $1.createdAt }
+        }
         watch(LedgerQueries.budgetLimitsSQL, household, LedgerQueries.budgetLimit) { store, rows in
             store.limitRows = rows
             store.budgets = LedgerQueries.assembleBudgets(store.budgetRows, limits: rows)
         }
+    }
+
+    /// Forgets the refused changes once the user has seen them.
+    func clearRejectedChanges() async {
+        _ = try? await database.execute(sql: "DELETE FROM upload_rejections", parameters: [])
     }
 
     func stop() {
@@ -90,21 +111,28 @@ final class LedgerStore {
 
     // MARK: - Private
 
+    /// Runs one watch query for the life of the store.
+    ///
+    /// A row the mapper cannot read is left out and counted rather than
+    /// allowed to end the stream; one bad row must not freeze a whole list.
     private func watch<Row: Sendable>(
         _ sql: String,
-        _ household: String,
+        _ household: String?,
         _ mapper: @escaping @Sendable (SqlCursor) throws -> Row,
         apply: @escaping @MainActor (LedgerStore, [Row]) -> Void
     ) {
         let database = self.database
+        let tolerant: @Sendable (SqlCursor) throws -> Row? = { cursor in try? mapper(cursor) }
         let task = Task { [weak self] in
             do {
                 let stream = try database.watch(
-                    options: WatchOptions(sql: sql, parameters: [household], mapper: mapper)
+                    options: WatchOptions(sql: sql, parameters: household.map { [$0] } ?? [], mapper: tolerant)
                 )
                 for try await rows in stream {
                     guard let self else { return }
-                    apply(self, rows)
+                    let readable = rows.compactMap { $0 }
+                    self.unreadableRows[sql] = rows.count - readable.count
+                    apply(self, readable)
                 }
             } catch is CancellationError {
                 return
@@ -119,4 +147,23 @@ final class LedgerStore {
 extension UUID {
     /// How ids are stored locally and in Postgres' text form: lowercase.
     var ledgerText: String { uuidString.lowercased() }
+}
+
+/// One change the server refused, as recorded by ``LedgerUploader``.
+struct RejectedChange: Identifiable, Equatable, Sendable {
+    let id: String
+    let table: String
+    let operation: String
+    let reason: String
+    let createdAt: Date
+
+    static let sql = "SELECT id, table_name, operation, error, created_at FROM upload_rejections"
+
+    init(_ row: SqlCursor) throws {
+        id = try row.getString(name: "id")
+        table = try row.getString(name: "table_name")
+        operation = try row.getString(name: "operation")
+        reason = try row.getStringOptional(name: "error") ?? ""
+        createdAt = try row.optionalDate("created_at") ?? .distantPast
+    }
 }

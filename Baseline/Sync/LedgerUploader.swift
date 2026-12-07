@@ -11,10 +11,21 @@ import Supabase
 /// and left in the queue it would block every change behind it. That change is
 /// moved to the local `upload_rejections` table instead and the queue carries
 /// on. PowerSync's own example simply discards it; for a family's money, a
-/// refused edit is kept and reported, never silently lost.
+/// refused edit is kept and shown in the app, never silently lost.
+///
+/// A missing parent row (23503) is retried a few times first: with several
+/// phones syncing, the account an entry points at can arrive a moment later.
 struct LedgerUploader: Sendable {
 
     let client: SupabaseClient
+    private let attempts = AttemptCounter()
+
+    /// How often a missing-parent refusal is retried before it is recorded.
+    static let parentRetryLimit = 5
+
+    init(client: SupabaseClient) {
+        self.client = client
+    }
 
     func uploadNext(from database: any PowerSyncDatabaseProtocol) async throws {
         guard let transaction = try await database.getNextCrudTransaction() else { return }
@@ -23,6 +34,9 @@ struct LedgerUploader: Sendable {
             do {
                 try await send(operation)
             } catch let error as PostgrestError where UploadOperation.isPermanent(code: error.code) {
+                if error.code == "23503", attempts.increment(entry.clientId) < Self.parentRetryLimit {
+                    throw error
+                }
                 try await record(operation, error: error, in: database)
             }
         }
@@ -33,7 +47,10 @@ struct LedgerUploader: Sendable {
         let table = client.from(operation.table)
         switch operation.kind {
         case .upsert:
-            try await table.upsert(operation.values).execute()
+            // A PUT is an insert. If the row already exists (another phone
+            // posted the same recurring bill) its current values win; edits
+            // arrive as PATCH and are applied below.
+            try await table.upsert(operation.values, ignoreDuplicates: true).execute()
         case .update:
             try await table.update(operation.values).eq("id", value: operation.rowID).execute()
         case .delete:
@@ -51,6 +68,20 @@ struct LedgerUploader: Sendable {
             parameters: [UUID().ledgerText, operation.table, operation.kind.rawValue, operation.rowID, data,
                          "\(error.code ?? "?"): \(error.message)", LedgerDateCoding.string(from: Date())]
         )
+    }
+}
+
+/// Counts upload attempts per queued change, across retries.
+private final class AttemptCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var counts: [Int64: Int] = [:]
+
+    /// Records one more attempt and returns how many there have been.
+    func increment(_ id: Int64) -> Int {
+        lock.withLock {
+            counts[id, default: 0] += 1
+            return counts[id] ?? 0
+        }
     }
 }
 

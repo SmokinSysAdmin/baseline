@@ -21,6 +21,10 @@ final class AppSession {
         case signedOut
         /// Signed in, not yet a member of any household.
         case choosingHousehold
+        /// Signed in, but the server could not be asked which household the
+        /// user is in. Offering Create here would make a returning user a
+        /// second household, so the only way on is Retry.
+        case householdLookupFailed
         case ready(LedgerContext)
     }
 
@@ -36,6 +40,12 @@ final class AppSession {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var authTask: Task<Void, Never>?
     @ObservationIgnored private var userID: UUID?
+    @ObservationIgnored private var gate: LedgerGate?
+
+    /// Set when wiping the local ledger at sign-out failed. Nobody may open a
+    /// ledger on this phone again until a retry of the wipe succeeds.
+    private static let wipePendingKey = "baseline.session.wipePending"
+
     @ObservationIgnored private lazy var database: any PowerSyncDatabaseProtocol =
         PowerSyncDatabase(schema: LedgerSchema.schema, dbFilename: "baseline-ledger.sqlite")
 
@@ -54,6 +64,7 @@ final class AppSession {
         authTask = Task { [weak self] in
             guard let client = self?.client else { return }
             for await (event, session) in client.auth.authStateChanges {
+                // `self` is weak; stop following events once the session is gone.
                 guard let self else { return }
                 switch event {
                 case .initialSession, .signedIn:
@@ -110,11 +121,17 @@ final class AppSession {
     /// not a failure and says nothing.
     func reportSignInFailure(_ error: Error) {
         guard !Self.isCancellation(error) else { return }
-        Self.logger.error("Sign-in failed: \(String(describing: error), privacy: .public)")
+        Self.log("Sign-in failed", error)
         errorMessage = Self.message(for: error)
     }
 
     // MARK: - Households
+
+    /// Asks the server again which household the user is in.
+    func retryHouseholdLookup() async {
+        guard let userID else { return }
+        await lookUpHousehold(userID: userID)
+    }
 
     func createHousehold(named name: String) async {
         await run("create household") {
@@ -128,10 +145,13 @@ final class AppSession {
 
     func joinHousehold(code: String) async {
         await run("join household") {
-            let id: UUID = try await self.client
+            // A wrong, used or expired code returns null rather than an error,
+            // so the server can count the attempt.
+            let id: UUID? = try await self.client
                 .rpc("accept_household_invite", params: ["invite_code": code])
                 .execute()
                 .value
+            guard let id else { throw InviteRejected() }
             return id
         }
     }
@@ -139,23 +159,29 @@ final class AppSession {
     /// Creates a single-use invite code for the current household.
     func makeInviteCode() async throws -> String {
         guard case .ready(let context) = phase else { throw ServiceError.refused(reason: "Not in a household.") }
-        struct Invite: Decodable { let code: String }
-        let invite: Invite = try await client
-            .from("household_invites")
-            .insert(["household_id": context.householdID.ledgerText])
-            .select("code")
-            .single()
+        return try await client
+            .rpc("create_invite", params: ["target_household": context.householdID.ledgerText])
             .execute()
             .value
-        return invite.code
     }
 
+    /// How many local changes have not reached the server yet. Signing out
+    /// discards them, so the sign-out screen says so first.
+    func unsyncedChangeCount() async -> Int {
+        guard case .ready(let context) = phase else { return 0 }
+        return (try? await context.database.get(
+            sql: "SELECT count(*) FROM ps_crud", parameters: []
+        ) { row in try row.getInt(index: 0) }) ?? 0
+    }
+
+    /// Signs out of this phone only. Other family members' phones, and this
+    /// user's other devices, stay signed in. Works offline: the local session
+    /// is removed whether or not the server can be told.
     func signOut() async {
         do {
-            try await client.auth.signOut()
+            try await client.auth.signOut(scope: .local)
         } catch {
-            // Signing out locally still matters when the server is unreachable.
-            Self.logger.error("Remote sign-out failed: \(String(describing: error), privacy: .public)")
+            Self.log("Sign-out failed", error)
             await leave()
         }
     }
@@ -167,25 +193,44 @@ final class AppSession {
     }
 
     private func enter(userID: UUID) async {
-        if case .ready = phase, self.userID == userID { return }
+        if self.userID == userID, case .ready = phase { return }
+        if let previous = self.userID, previous != userID {
+            // A different person on this phone: never let them see the last
+            // one's ledger, even for a moment.
+            await leave()
+        }
         self.userID = userID
         errorMessage = nil
+        guard await wipeIfPending() else { return }
         if let saved = defaults.string(forKey: householdKey(for: userID)).flatMap(UUID.init(uuidString:)) {
             await open(householdID: saved, userID: userID)
             return
         }
+        await lookUpHousehold(userID: userID)
+    }
+
+    private func lookUpHousehold(userID: UUID) async {
+        isWorking = true
+        defer { isWorking = false }
         do {
             struct Household: Decodable { let id: UUID }
-            let households: [Household] = try await client.from("households").select("id").execute().value
+            // Oldest first, so the choice is the same on every launch.
+            let households: [Household] = try await client
+                .from("households")
+                .select("id")
+                .order("created_at")
+                .execute()
+                .value
+            errorMessage = nil
             if let first = households.first {
                 await open(householdID: first.id, userID: userID)
             } else {
                 phase = .choosingHousehold
             }
         } catch {
-            Self.logger.error("Household lookup failed: \(String(describing: error), privacy: .public)")
+            Self.log("Household lookup failed", error)
             errorMessage = "Couldn't reach Baseline's server to find your household. Check your connection and try again."
-            phase = .choosingHousehold
+            phase = .householdLookupFailed
         }
     }
 
@@ -194,6 +239,7 @@ final class AppSession {
             phase = .signedOut
             return
         }
+        guard !isWorking else { return }
         isWorking = true
         errorMessage = nil
         defer { isWorking = false }
@@ -201,25 +247,37 @@ final class AppSession {
             let householdID = try await request()
             await open(householdID: householdID, userID: userID)
         } catch {
-            Self.logger.error("\(operation, privacy: .public) failed: \(String(describing: error), privacy: .public)")
+            Self.log("\(operation) failed", error)
             errorMessage = Self.message(for: error)
         }
     }
 
     private func open(householdID: UUID, userID: UUID) async {
+        if case .ready(let current) = phase {
+            if current.householdID == householdID { return }
+            current.store.stop()
+            current.gate.close()
+        }
         defaults.set(householdID.ledgerText, forKey: householdKey(for: userID))
+        let gate = LedgerGate()
+        self.gate = gate
         let store = LedgerStore(database: database, householdID: householdID)
         store.start()
-        phase = .ready(LedgerContext(database: database, householdID: householdID, store: store))
+        phase = .ready(LedgerContext(
+            database: database, householdID: householdID, userID: userID, store: store, gate: gate
+        ))
         do {
             try await database.connect(connector: SupabaseConnector(client: client))
         } catch {
             // Offline is normal; PowerSync keeps retrying on its own.
-            Self.logger.error("Sync connect failed: \(String(describing: error), privacy: .public)")
+            Self.log("Sync connect failed", error)
         }
     }
 
     private func leave() async {
+        // Closed first, so no write can land in the ledger while it is wiped.
+        gate?.close()
+        gate = nil
         if case .ready(let context) = phase {
             context.store.stop()
         }
@@ -227,13 +285,26 @@ final class AppSession {
             defaults.removeObject(forKey: householdKey(for: userID))
         }
         userID = nil
+        phase = .signedOut
+        defaults.set(true, forKey: Self.wipePendingKey)
+        _ = await wipeIfPending()
+    }
+
+    /// Clears the local ledger if a previous wipe did not finish. Returns
+    /// `false`, with a message, when it still cannot.
+    private func wipeIfPending() async -> Bool {
+        guard defaults.bool(forKey: Self.wipePendingKey) else { return true }
         do {
             // The next person to sign in on this phone must not see this ledger.
             try await database.disconnectAndClear()
+            defaults.set(false, forKey: Self.wipePendingKey)
+            return true
         } catch {
-            Self.logger.error("Clearing the local ledger failed: \(String(describing: error), privacy: .public)")
+            Self.log("Clearing the local ledger failed", error)
+            errorMessage = "Couldn't clear the previous ledger from this phone. Close Baseline and open it again."
+            phase = .signedOut
+            return false
         }
-        phase = .signedOut
     }
 
     private func authenticate(_ operation: String, _ attempt: @escaping () async throws -> Void) async {
@@ -255,9 +326,22 @@ final class AppSession {
             || (nsError.domain == "com.apple.AuthenticationServices.WebAuthenticationSession" && nsError.code == 1)
     }
 
+    /// Errors can quote rows (Postgres constraint details) or email addresses,
+    /// so only their type is public in the log.
+    private static func log(_ what: String, _ error: Error) {
+        logger.error("\(what, privacy: .public): \(String(describing: type(of: error)), privacy: .public) \(String(describing: error), privacy: .private)")
+    }
+
+    private struct InviteRejected: Error {}
+
     private static func message(for error: Error) -> String {
-        if let postgrest = error as? PostgrestError, postgrest.code == "P0002" {
+        if error is InviteRejected {
             return "That invite code isn't valid. Codes work once and expire after 7 days."
+        }
+        // Raised on purpose by the server with words meant for a person:
+        // too many wrong codes, or the household limit.
+        if let postgrest = error as? PostgrestError, postgrest.code == "P0001" {
+            return postgrest.message
         }
         if error is URLError {
             return "You're offline. Connect to the internet and try again."
@@ -273,7 +357,20 @@ final class AppSession {
 struct LedgerContext {
     let database: any PowerSyncDatabaseProtocol
     let householdID: UUID
+    let userID: UUID
     let store: LedgerStore
+    var gate = LedgerGate()
 
-    var writer: LedgerWriter { LedgerWriter(database: database, householdID: householdID) }
+    var writer: LedgerWriter { LedgerWriter(database: database, householdID: householdID, gate: gate) }
+}
+
+/// Closed when the user signs out, so a write already on its way cannot land
+/// in a ledger that is being wiped.
+final class LedgerGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var closed = false
+
+    var isOpen: Bool { lock.withLock { !closed } }
+
+    func close() { lock.withLock { closed = true } }
 }

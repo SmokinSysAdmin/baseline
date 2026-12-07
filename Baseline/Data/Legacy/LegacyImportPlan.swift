@@ -95,6 +95,12 @@ struct LegacyImportPlan {
     private var newBudgets: [LegacySnapshot.BudgetRow] = []
     private var newLimits: [LegacySnapshot.LimitRow] = []
 
+    /// Whether the household's server-created categories have reached this
+    /// phone. Every household has exactly one system category.
+    static func householdIsSynced(_ tx: LedgerTransaction) throws -> Bool {
+        !(try tx.ids("SELECT id FROM categories WHERE household_id = ? AND is_system = 1", [tx.household])).isEmpty
+    }
+
     init(legacy: LegacySnapshot, tx: LedgerTransaction) throws {
         self.legacy = legacy
 
@@ -116,14 +122,22 @@ struct LegacyImportPlan {
             }
         }
 
+        // An account is merged only when it is the same account in every way
+        // that affects a balance: name, kind, currency and opening balance.
+        // Otherwise it is imported alongside, so no balance is ever wrong.
         let existingAccounts = try tx.connection.getAll(
-            sql: "SELECT id, lower(name), kind FROM accounts WHERE household_id = ?",
+            sql: """
+                SELECT id, lower(name), kind, currency_code, opening_balance_minor_units
+                FROM accounts WHERE household_id = ?
+                """,
             parameters: [tx.household]
-        ) { row in (try row.getString(index: 0), try row.getString(index: 1), try row.getString(index: 2)) }
+        ) { row in (try row.getString(index: 0), try row.getString(index: 1), try row.getString(index: 2),
+                    try row.getString(index: 3), try row.getInt(index: 4)) }
         for account in legacy.accounts {
             if let match = existingAccounts.first(where: { existing in
                 existing.0 == account.id.ledgerText
-                    || (existing.1 == account.name.lowercased() && existing.2 == account.kind)
+                    || (existing.1 == account.name.lowercased() && existing.2 == account.kind
+                        && existing.3 == account.currency && existing.4 == account.openingBalance)
             }), let id = UUID(uuidString: match.0) {
                 accountIDs[account.id] = id
             } else {
