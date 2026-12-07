@@ -105,8 +105,19 @@ enum LedgerSchema {
         .text("updated_at"),
     ])
 
+    /// Local only, never synced: changes the server refused to accept. Kept so
+    /// a rejected edit is never silently lost; the app reports them.
+    static let uploadRejections = Table(name: "upload_rejections", columns: [
+        .text("table_name"),
+        .text("operation"),
+        .text("row_id"),
+        .text("data"),
+        .text("error"),
+        .text("created_at"),
+    ], localOnly: true)
+
     static let schema = Schema(tables: [
-        households, accounts, categories, recurringRules, transactions, budgets, budgetLimits,
+        households, accounts, categories, recurringRules, transactions, budgets, budgetLimits, uploadRejections,
     ])
 
     /// Columns stored as 0/1 locally that are `boolean` in Postgres. Uploads
