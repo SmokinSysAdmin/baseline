@@ -13,6 +13,7 @@ struct TransactionListView: View {
 
     @Environment(AppEnvironment.self) private var appEnvironment
     @Environment(AppRouter.self) private var router
+    @Environment(TourController.self) private var tour: TourController?
 
     @State private var viewModel = TransactionListViewModel()
     @State private var isPresentingFilters = false
@@ -32,6 +33,7 @@ struct TransactionListView: View {
             Palette.canvas.ignoresSafeArea()
             content
             addButton
+                .tourTarget(.newEntryButton)
         }
         .navigationTitle("Ledger")
         .searchable(text: $viewModel.criteria.searchText, prompt: "Search payee or note")
@@ -119,6 +121,12 @@ struct TransactionListView: View {
     private func row(for snapshot: TransactionSnapshot) -> some View {
         NavigationLink(value: LedgerRoute.transactionDetail(snapshot.id)) {
             TransactionRow(snapshot: snapshot, balancesHidden: appEnvironment.balancesHidden)
+        }
+        // The guided tour points at the entry made during it.
+        .background {
+            if snapshot.id == tour?.createdEntryID {
+                Color.clear.tourTarget(.newestEntry)
+            }
         }
         .listRowInsets(rowInsets)
         .listRowBackground(Palette.canvas)

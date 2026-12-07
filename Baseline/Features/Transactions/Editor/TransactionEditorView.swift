@@ -26,6 +26,8 @@ struct TransactionEditorView: View {
 
     @Environment(\.dismiss) private var dismiss
 
+    @Environment(TourController.self) private var tour: TourController?
+
     @State private var viewModel: TransactionEditorViewModel
     @State private var isPresentingCategoryPicker = false
     @State private var isPresentingAccountPicker = false
@@ -49,6 +51,13 @@ struct TransactionEditorView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: Spacing.l) {
+                    if tour?.phase == .editing {
+                        ErrorBanner(
+                            message: "Type the amount, choose spending or income, pick an account and a category, then tap Save. If this is just a test, you can delete it at the end of the tour.",
+                            tone: .info
+                        )
+                    }
+
                     if let errorMessage = viewModel.errorMessage {
                         ErrorBanner(message: errorMessage) {
                             viewModel.dismissError()

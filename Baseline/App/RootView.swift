@@ -95,6 +95,7 @@ private struct SignedInRoot: View {
     @State private var legacySummary: LegacyLedgerImporter.Summary?
     @State private var importResult: String?
     @State private var firstRun: FirstRunState = .checking
+    @State private var tour: TourController
     @Environment(\.scenePhase) private var scenePhase
 
     /// Whether the tutorial or setup still has to be shown before the ledger.
@@ -116,6 +117,7 @@ private struct SignedInRoot: View {
         self.router = router
         self.lockController = lockController
         self.session = session
+        _tour = State(initialValue: TourController(userID: ledger.userID))
         _appEnvironment = State(initialValue: AppEnvironment(
             ledger: ledger,
             session: session,
@@ -150,6 +152,7 @@ private struct SignedInRoot: View {
             }
         }
         .environment(appEnvironment)
+        .environment(tour)
         .preferredColorScheme(appEnvironment.appearance.preferredColorScheme)
         .task {
             await checkFirstRun()
@@ -200,9 +203,30 @@ private struct SignedInRoot: View {
             )
         }
         .background(Palette.canvas)
+        .tourOverlay(tour) { deleteEntry in
+            Task { await finishTour(deletingEntry: deleteEntry) }
+        }
         .task {
             await postDueRecurrences()
             await offerLegacyImport()
+            // After the import offer, so two things never ask at once.
+            if legacySummary == nil { tour.startIfNeeded() }
+        }
+        .onChange(of: legacySummary == nil) { _, answered in
+            if answered { tour.startIfNeeded() }
+        }
+        // Each step shows its own tab.
+        .onChange(of: tour.current?.tab) { _, tab in
+            if let tab { router.selectedTab = tab }
+        }
+        // The first-entry step hands over to the real editor and back.
+        .onChange(of: router.isPresentingTransactionEditor) { _, presenting in
+            let entries = Set(appEnvironment.ledger.transactions.map(\.id))
+            if presenting {
+                tour.editorOpened(existingEntries: entries)
+            } else {
+                Task { await noticeNewEntry(before: entries) }
+            }
         }
         .alert(
             "Bring over this phone's ledger?",
@@ -230,6 +254,30 @@ private struct SignedInRoot: View {
             guard newPhase == .active else { return }
             Task { await postDueRecurrences() }
         }
+    }
+
+    /// Waits briefly for a just-saved entry to arrive in the ledger store,
+    /// then tells the tour whether one was made.
+    private func noticeNewEntry(before: Set<UUID>) async {
+        var entries = Set(appEnvironment.ledger.transactions.map(\.id))
+        for _ in 0..<20 where entries == before {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            entries = Set(appEnvironment.ledger.transactions.map(\.id))
+        }
+        tour.editorClosed(currentEntries: entries)
+    }
+
+    private func finishTour(deletingEntry: Bool) async {
+        if deletingEntry, let id = tour.createdEntryID {
+            do {
+                try await appEnvironment.transactionService.delete(id)
+            } catch {
+                launchFailureMessage = "Couldn't delete the test entry. You can swipe it left in the Ledger to delete it."
+            }
+        }
+        tour.forgetCreatedEntry()
+        tour.skip()
+        router.selectedTab = .home
     }
 
     /// Problems the user must hear about: changes the server refused, and a

@@ -11,6 +11,7 @@ import SwiftUI
 struct HouseholdSettingsSection: View {
 
     @Environment(AppEnvironment.self) private var appEnvironment
+    @Environment(TourController.self) private var tour: TourController?
 
     @State private var inviteCode: String?
     @State private var isCreatingInvite = false
@@ -31,6 +32,7 @@ struct HouseholdSettingsSection: View {
             } label: {
                 row(title: "Invite a family member", symbol: "person.badge.plus")
             }
+            .tourTarget(.inviteRow)
             .disabled(isCreatingInvite || appEnvironment.session == nil)
             .settingsRowChrome()
 
@@ -50,6 +52,14 @@ struct HouseholdSettingsSection: View {
             } label: {
                 row(title: "Show the tutorial", symbol: "info.circle.fill")
             }
+            .settingsRowChrome()
+
+            Button {
+                tour?.start()
+            } label: {
+                row(title: "Take the guided tour", symbol: "arrow.right")
+            }
+            .disabled(tour == nil)
             .settingsRowChrome()
 
             SettingsFootnote("Everyone in the household sees and edits the same ledger. Changes sync when you're online.")

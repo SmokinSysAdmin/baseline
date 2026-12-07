@@ -41,8 +41,11 @@ struct FirstRunView: View {
 /// Per-device memory of which first-run guides have been seen.
 enum FirstRunFlags {
     /// Forgets them all, so the next start looks brand new.
-    static func reset() {
+    static func reset(userID: UUID?) {
         UserDefaults.standard.removeObject(forKey: TutorialView.seenKey)
+        if let userID {
+            UserDefaults.standard.removeObject(forKey: TourController.doneKey(for: userID))
+        }
     }
 }
 

@@ -160,6 +160,7 @@ enum IconCatalog {
         "exclamationmark.triangle.fill",
         "info.circle.fill",
         "arrow.up.right",
+        "arrow.right",
         "arrow.down.left",
         "arrow.triangle.2.circlepath",
         "tray",

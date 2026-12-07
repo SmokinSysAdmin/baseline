@@ -205,7 +205,7 @@ final class AppSession {
         _ = try await client
             .rpc("erase_household", params: Params(target_household: context.householdID.ledgerText, confirm_name: name))
             .execute()
-        FirstRunFlags.reset()
+        FirstRunFlags.reset(userID: userID)
         expectsEmptyLedger = true
         ledgerGeneration += 1
     }
@@ -222,7 +222,7 @@ final class AppSession {
         // Functions are invoked with POST and the user's access token.
         let result: Result = try await client.functions.invoke("delete-account")
         guard result.deleted else { throw ServiceError.refused(reason: "Your account wasn't deleted. Please try again.") }
-        FirstRunFlags.reset()
+        FirstRunFlags.reset(userID: userID)
         // The login no longer exists, so only the local session is removed;
         // the sign-out event then wipes this phone's copy of the ledger.
         try? await client.auth.signOut(scope: .local)
