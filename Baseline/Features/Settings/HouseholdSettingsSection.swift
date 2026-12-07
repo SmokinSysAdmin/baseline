@@ -17,6 +17,7 @@ struct HouseholdSettingsSection: View {
     @State private var isConfirmingSignOut = false
     @State private var errorMessage: String?
     @State private var unsyncedChanges = 0
+    @State private var isShowingTutorial = false
 
     var body: some View {
         SwiftUI.Section {
@@ -44,6 +45,13 @@ struct HouseholdSettingsSection: View {
             .disabled(appEnvironment.session == nil)
             .settingsRowChrome()
 
+            Button {
+                isShowingTutorial = true
+            } label: {
+                row(title: "Show the tutorial", symbol: "info.circle.fill")
+            }
+            .settingsRowChrome()
+
             SettingsFootnote("Everyone in the household sees and edits the same ledger. Changes sync when you're online.")
                 .settingsRowChrome()
         } header: {
@@ -58,6 +66,9 @@ struct HouseholdSettingsSection: View {
             Button("Done", role: .cancel) {}
         } message: { code in
             Text("Ask them to install Baseline, sign in, choose \u{201C}Join a household\u{201D} and enter:\n\n\(code)\n\nIt works once and expires in 7 days.")
+        }
+        .fullScreenCover(isPresented: $isShowingTutorial) {
+            TutorialView { isShowingTutorial = false }
         }
         .confirmationDialog(
             "Sign out of Baseline?",

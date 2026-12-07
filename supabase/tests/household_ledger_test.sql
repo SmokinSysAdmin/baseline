@@ -10,7 +10,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(36);
+select plan(39);
 
 insert into auth.users (id, email, aud, role) values
   ('11111111-1111-1111-1111-111111111111', 'alex@example.com', 'authenticated', 'authenticated'),
@@ -197,6 +197,21 @@ select public.create_household('Three');
 select throws_ok(
   $$select public.create_household('Four')$$,
   'P0001', 'You are already in the maximum number of households', 'one person can be in at most 3 households');
+
+-- ---------------------------------------------------------------- setup
+reset role;
+delete from household_members where user_id = '33333333-3333-3333-3333-333333333333';
+select pg_temp.sign_in('33333333-3333-3333-3333-333333333333');
+select set_config('test.blank', public.create_household('Blank slate', false)::text, true);
+select is(
+  (select count(*)::int from categories where household_id = current_setting('test.blank')::uuid),
+  1, 'a household set up in the app starts with only Uncategorized');
+select is(
+  (select count(*)::int from categories where household_id = current_setting('test.blank')::uuid and is_system),
+  1, 'and that one is the protected fallback');
+select is(
+  (select count(*)::int from accounts where household_id = current_setting('test.blank')::uuid),
+  0, 'and no accounts, which is how the app knows setup is unfinished');
 
 select * from finish();
 rollback;

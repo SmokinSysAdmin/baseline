@@ -135,8 +135,14 @@ final class AppSession {
 
     func createHousehold(named name: String) async {
         await run("create household") {
+            // The person creating it chooses its accounts and categories in
+            // first-run setup, so the server seeds only Uncategorized.
+            struct Params: Encodable {
+                let household_name: String
+                let seed_defaults: Bool
+            }
             let id: UUID = try await self.client
-                .rpc("create_household", params: ["household_name": name])
+                .rpc("create_household", params: Params(household_name: name, seed_defaults: false))
                 .execute()
                 .value
             return id

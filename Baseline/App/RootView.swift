@@ -92,7 +92,16 @@ private struct SignedInRoot: View {
     @State private var launchFailureMessage: String?
     @State private var legacySummary: LegacyLedgerImporter.Summary?
     @State private var importResult: String?
+    @State private var firstRun: FirstRunState = .checking
     @Environment(\.scenePhase) private var scenePhase
+
+    /// Whether the tutorial or setup still has to be shown before the ledger.
+    private enum FirstRunState: Equatable {
+        /// Waiting for the household to sync, so its accounts are on the phone.
+        case checking
+        case needed(setup: Bool, tutorial: Bool)
+        case done
+    }
 
     init(
         ledger: LedgerContext,
@@ -113,6 +122,53 @@ private struct SignedInRoot: View {
     }
 
     var body: some View {
+        Group {
+            switch firstRun {
+            case .checking:
+                ZStack {
+                    Palette.canvas.ignoresSafeArea()
+                    VStack(spacing: Spacing.m) {
+                        ProgressView()
+                        Text("Getting your household ready\u{2026}")
+                            .font(Typography.body)
+                            .foregroundStyle(Palette.textSecondary)
+                    }
+                }
+            case .needed(let setup, let tutorial):
+                FirstRunView(
+                    needsSetup: setup,
+                    showTutorial: tutorial,
+                    service: HouseholdSetupService(writer: appEnvironment.ledgerContext.writer)
+                ) {
+                    firstRun = .done
+                }
+            case .done:
+                ledgerShell
+            }
+        }
+        .environment(appEnvironment)
+        .preferredColorScheme(appEnvironment.appearance.preferredColorScheme)
+        .task {
+            await checkFirstRun()
+        }
+    }
+
+    /// Decides whether this household still needs setting up. A household with
+    /// no accounts has not finished setup: setup saves its accounts and
+    /// categories in one transaction, so there is no in-between state.
+    private func checkFirstRun() async {
+        let context = appEnvironment.ledgerContext
+        try? await context.database.waitForFirstSync()
+        let accounts = (try? await context.database.get(
+            sql: "SELECT count(*) FROM accounts WHERE household_id = ?",
+            parameters: [context.householdID.ledgerText]
+        ) { row in try row.getInt(index: 0) }) ?? 0
+        let setup = accounts == 0
+        let tutorial = !TutorialView.hasBeenSeen
+        firstRun = (setup || tutorial) ? .needed(setup: setup, tutorial: tutorial) : .done
+    }
+
+    private var ledgerShell: some View {
         VStack(spacing: 0) {
             if let launchFailureMessage {
                 ErrorBanner(message: launchFailureMessage) {
@@ -131,10 +187,6 @@ private struct SignedInRoot: View {
             )
         }
         .background(Palette.canvas)
-        .environment(appEnvironment)
-        // The observable mirror, so a theme change in Settings repaints every
-        // tab immediately rather than next launch.
-        .preferredColorScheme(appEnvironment.appearance.preferredColorScheme)
         .task {
             await postDueRecurrences()
             await offerLegacyImport()
