@@ -280,3 +280,16 @@ This work is on branch **`phase2-sync`**, draft PR #1. `main` still holds the Te
 - Device test of sign-in, household create/join, the import, and offline behaviour.
 - The owner must add `baseline://auth-callback` to Supabase → Authentication → URL Configuration → Redirect URLs, or Google sign-in cannot return to the app.
 - Afterwards: the website (step 4), custom SMTP, and the README's description of the app, which still says local-only and needs the owner's permission to edit.
+
+**Update, same day: reviews done.**
+- The code review and the security review found no CRITICAL issues. Their HIGH and MEDIUM findings are fixed:
+  - The app fixes are in commit "fix: address the Phase 2 code and security review findings".
+  - The server fixes are in migration `20261208000000_harden_households.sql`, which I applied to production with `db push --remote --yes`. It covers owner-only `create_invite`, a throttle on wrong codes (accept returns NULL for an invalid code), `leave_household` and `remove_member`, a cap of 3 households per user, immutable household provenance, and an optional sign-up allow-list hook. The hook is **not enabled** yet; that is done in the Dashboard under Auth Hooks.
+  - Database tests: 36, all passing.
+- Not done (MEDIUM/LOW):
+  - Upload batching. Uploads are one request per operation and not atomic per transaction.
+  - Tombstones for deleted recurring postings, which another phone can re-post.
+  - Name-matching legacy budgets and rules across two importing phones.
+  - A no-unique `(budget_id, category_id)` constraint.
+  - A sync indicator.
+- TestFlight **build 10** was uploaded from `phase2-sync`. It is the first synced build, and the owner's device test is pending. The build numbers jumped because dry runs consume run numbers.
