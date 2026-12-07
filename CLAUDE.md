@@ -302,3 +302,11 @@ This work is on branch **`phase2-sync`**, draft PR #1. `main` still holds the Te
 - Joiners see only the tutorial.
 - Migration `20261209000000_household_setup_choices.sql` gives `create_household` a `seed_defaults` flag, defaulting to true for older builds. The app passes false, so the server seeds only Uncategorized. It is applied to production.
 - 39 database tests pass. CI is green. TestFlight **build 11** is uploaded from `phase2-sync` and supersedes build 10 for testing.
+
+**Update: erase and delete account (build 12).**
+- Settings → Danger zone has two options:
+  - **Erase household data**: visible to the household creator. The server enforces owner-only. The user must type the household name. It calls `erase_household`, which keeps the household, its members and Uncategorized, so setup and the tutorial rerun.
+  - **Delete my account**: the user must type DELETE. It calls the Edge Function `supabase/functions/delete-account`, deployed with `--no-verify-jwt` because the function verifies the token itself through `auth.getUser`. The function calls `delete_owned_households`, which only service_role can execute, then `auth.admin.deleteUser`.
+- Owner decision: deleting an account deletes the households that person **created**. Households they only joined keep their data.
+- Migration `20261210000000` is applied, and 48 database tests pass.
+- Follow-up, required by Apple once the app is on the App Store: revoke the Sign in with Apple token on account deletion. That needs a Sign in with Apple key stored as a function secret.
