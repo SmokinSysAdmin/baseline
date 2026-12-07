@@ -217,6 +217,13 @@ jobs:
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             $BUNDLE_SETTING
 
+          # An unsigned archive carries no entitlements, and the export keeps
+          # only what the binary already declares, so Sign in with Apple would
+          # be dropped. An ad-hoc signature here records them; the export then
+          # replaces it with the real distribution signature.
+          APP="$(find "$ARCHIVE_PATH/Products/Applications" -maxdepth 1 -name '*.app' | head -n 1)"
+          codesign --force --sign - --timestamp=none --entitlements Baseline.entitlements "$APP"
+
       # Generated at runtime in RUNNER_TEMP rather than committed: it embeds
       # the team ID, which stays in secrets.
       - name: Write ExportOptions.plist
