@@ -248,3 +248,35 @@ QA item 2 is fixed in code: `Baseline/Security/PrivacyShield.swift` shows `Priva
   - Sign-in with Apple, Google, and email.
   - A one-time import of the existing on-device SwiftData ledger.
 - **Step 4:** a web app at unsecureconnection.com, online-only against Supabase.
+
+---
+
+## Session log — 2026-12-07 (later): the app runs on the synced ledger
+
+This work is on branch **`phase2-sync`**, draft PR #1. `main` still holds the TestFlight build 7 app.
+
+**Owner setup done:**
+- Supabase project `pdkoprnfiswltcipdwik`, migration pushed with `npx supabase@3.5.0 db push --remote`. CLI 3.x targets the local stack unless given `--remote`.
+- PowerSync Cloud instance `6b16c3b6819a635a44fde0d6`. Connection, Supabase auth and sync streams are deployed.
+- Apple and Google sign-in are enabled in Supabase, and the App ID has the Sign in with Apple capability.
+- Email sign-in is **off** (`BackendConfig.emailSignInEnabled`). Supabase's built-in SMTP only reaches org members and its templates are locked. It needs custom SMTP (Resend proposed), planned together with the website's DNS work.
+
+**App architecture now:**
+- `AppSession` handles sign-in, the household and the open `LedgerContext`.
+- `LedgerStore` holds in-memory snapshots fed by PowerSync `watch`.
+- Repositories read from the store, synchronously.
+- `Data/Services/*` are async services writing through `LedgerWriter`, with one PowerSync write transaction each.
+- `LedgerUploader` sends changes through PostgREST. Permanent refusals (22xxx, 23xxx, 42501) go to the local-only `upload_rejections` table, never discarded.
+- Recurring postings use UUIDv5 ids derived from household and occurrence key.
+- `LegacyLedgerImporter` offers to import the pre-sync SwiftData ledger once, after the first sync. It maps starter categories and accounts by name and kind, and never modifies the old store.
+- The SwiftData models, schema, `StoreLocation` and `BackupExclusion` remain only for that import.
+
+**Signing:** the TestFlight archive is ad-hoc signed with `Baseline.entitlements` after the unsigned archive. Otherwise the export drops Sign in with Apple. A workflow step fails the run if the exported app lacks the entitlement. A dry run on the branch confirmed it passes, and Apple validated the build.
+
+**Privacy:** the About copy and `PrivacyInfo.xcprivacy` now declare email, name, user ID and financial info. These are linked to the user, used for app functionality only, and never for tracking. `validate_all.py` enforces exactly that set.
+
+**Still to do before merging:**
+- Code and security review findings.
+- Device test of sign-in, household create/join, the import, and offline behaviour.
+- The owner must add `baseline://auth-callback` to Supabase → Authentication → URL Configuration → Redirect URLs, or Google sign-in cannot return to the app.
+- Afterwards: the website (step 4), custom SMTP, and the README's description of the app, which still says local-only and needs the owner's permission to edit.
