@@ -271,6 +271,24 @@ jobs:
 
           ls -lh "$EXPORT_DIR"
 
+      # Sign in with Apple fails at runtime, not at upload, if the signed app
+      # lacks its entitlement, so the exported binary is checked here.
+      - name: Check signed entitlements
+        if: steps.preflight.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          IPA="$(find "$EXPORT_DIR" -maxdepth 1 -name '*.ipa' | head -n 1)"
+          UNZIPPED="$RUNNER_TEMP/ipa"
+          rm -rf "$UNZIPPED" && mkdir -p "$UNZIPPED"
+          unzip -q "$IPA" -d "$UNZIPPED"
+          APP="$(find "$UNZIPPED/Payload" -maxdepth 1 -name '*.app' | head -n 1)"
+          ENTITLEMENTS="$(codesign -d --entitlements - --xml "$APP" 2>/dev/null)"
+          echo "$ENTITLEMENTS" | plutil -p - || true
+          if ! echo "$ENTITLEMENTS" | grep -q "com.apple.developer.applesignin"; then
+            echo "::error::The signed app is missing the Sign in with Apple entitlement."
+            exit 1
+          fi
+
       - name: Validate .ipa before upload
         if: steps.preflight.outputs.ready == 'true'
         env:
