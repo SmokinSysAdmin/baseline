@@ -310,3 +310,12 @@ This work is on branch **`phase2-sync`**, draft PR #1. `main` still holds the Te
 - Owner decision: deleting an account deletes the households that person **created**. Households they only joined keep their data.
 - Migration `20261210000000` is applied, and 48 database tests pass.
 - Follow-up, required by Apple once the app is on the App Store: revoke the Sign in with Apple token on account deletion. That needs a Sign in with Apple key stored as a function secret.
+
+**Update: guided tour (build 13).**
+- The interactive tour lives in `Baseline/Features/Tour/`. `TourController` holds the steps and logic. `TourOverlay` draws the dim, the cut-out and a callout card with a pointer, dots and an arrow.
+- Controls report where they are on screen via `tourTarget(_:)`, which uses `onGeometryChange` and writes into `TourController.targetFrames`. Preference keys don't cross `TabView`/`NavigationStack`.
+- The tour runs after first-run setup and after the legacy import offer.
+- It has the user record a real first entry in the real editor, which shows a hint while the tour is in its editing phase. At the end it offers "Delete it, it was a test".
+- Completion is stored per user per phone. The tour can be replayed from Settings → Take the guided tour. Erase and delete-account reset the tutorial and tour flags.
+- The repo was made **public** on 2026-12-07 after private-repo macOS Actions minutes ran out. I checked the history and no secrets have ever been committed.
+- A GitHub Actions outage that day delayed CI. When the arm64 queue is congested, `macos-15-intel` is the fallback.
