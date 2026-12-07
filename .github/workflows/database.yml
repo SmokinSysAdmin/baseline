@@ -1,0 +1,46 @@
+# Database tests: applies every migration in supabase/migrations to a local
+# Supabase Postgres and runs the pgTAP tests in supabase/tests.
+#
+# These tests are the proof that one household cannot read or change another
+# household's ledger, so they run on every change to the database folder.
+# No secrets: the database is a throwaway container on the runner.
+
+name: Database
+
+on:
+  push:
+    branches: [main]
+    paths: ["supabase/**", ".github/workflows/database.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["supabase/**", ".github/workflows/database.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: db-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Migrations & RLS tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 3.5.0
+
+      # Starts Postgres only (not the whole stack) and applies the migrations.
+      - name: Start database
+        run: supabase db start
+
+      - name: Run tests
+        run: supabase test db
+
+      - name: Lint schema
+        run: supabase db lint --level warning --fail-on warning
