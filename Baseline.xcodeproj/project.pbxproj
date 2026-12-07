@@ -6,6 +6,11 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		BA5ECAFE0012000100000000 /* PowerSync in Frameworks */ = {isa = PBXBuildFile; productRef = BA5ECAFE0011000100000000 /* PowerSync */; };
+		BA5ECAFE0012000200000000 /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = BA5ECAFE0011000200000000 /* Supabase */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		BA5ECAFE0009000100000000 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -39,6 +44,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				BA5ECAFE0012000100000000 /* PowerSync in Frameworks */,
+				BA5ECAFE0012000200000000 /* Supabase in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -98,6 +105,8 @@
 			);
 			name = Baseline;
 			packageProductDependencies = (
+				BA5ECAFE0011000100000000 /* PowerSync */,
+				BA5ECAFE0011000200000000 /* Supabase */,
 			);
 			productName = Baseline;
 			productReference = BA5ECAFE0003000100000000 /* Baseline.app */;
@@ -154,6 +163,10 @@
 			);
 			mainGroup = BA5ECAFE0002000100000000;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				BA5ECAFE0010000100000000 /* XCRemoteSwiftPackageReference "powersync-swift" */,
+				BA5ECAFE0010000200000000 /* XCRemoteSwiftPackageReference "supabase-swift" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = BA5ECAFE0002000200000000 /* Products */;
 			projectDirPath = "";
@@ -452,6 +465,38 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		BA5ECAFE0010000100000000 /* XCRemoteSwiftPackageReference "powersync-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/powersync-ja/powersync-swift";
+			requirement = {
+				kind = exactVersion;
+				version = 1.17.0;
+			};
+		};
+		BA5ECAFE0010000200000000 /* XCRemoteSwiftPackageReference "supabase-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/supabase/supabase-swift";
+			requirement = {
+				kind = exactVersion;
+				version = 2.55.8;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		BA5ECAFE0011000100000000 /* PowerSync */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BA5ECAFE0010000100000000 /* XCRemoteSwiftPackageReference "powersync-swift" */;
+			productName = PowerSync;
+		};
+		BA5ECAFE0011000200000000 /* Supabase */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BA5ECAFE0010000200000000 /* XCRemoteSwiftPackageReference "supabase-swift" */;
+			productName = Supabase;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = BA5ECAFE0001000100000000 /* Project object */;
 }
