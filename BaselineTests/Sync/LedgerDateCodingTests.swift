@@ -3,10 +3,10 @@ import XCTest
 
 final class LedgerDateCodingTests: XCTestCase {
 
-    private let reference = Date(timeIntervalSince1970: 1_796_655_845.123) // 2026-12-07T15:04:05.123Z
+    private let reference = Date(timeIntervalSince1970: 1_796_655_845.125) // 2026-12-07T15:04:05.125Z, exact in binary
 
     func testWritesUTCWithMilliseconds() {
-        XCTAssertEqual(LedgerDateCoding.string(from: reference), "2026-12-07T15:04:05.123Z")
+        XCTAssertEqual(LedgerDateCoding.string(from: reference), "2026-12-07T15:04:05.125Z")
     }
 
     func testRoundTrips() throws {
@@ -17,7 +17,7 @@ final class LedgerDateCodingTests: XCTestCase {
 
     /// What PowerSync streams down from a Postgres `timestamptz`.
     func testReadsPostgresStyleWithSpaceAndMicroseconds() throws {
-        let parsed = try XCTUnwrap(LedgerDateCoding.date(from: "2026-12-07 15:04:05.123456Z"))
+        let parsed = try XCTUnwrap(LedgerDateCoding.date(from: "2026-12-07 15:04:05.125432Z"))
         XCTAssertEqual(parsed.timeIntervalSince1970, reference.timeIntervalSince1970, accuracy: 0.001)
     }
 
