@@ -213,3 +213,9 @@ Unchanged: get the first macOS CI run green. After that, the deferred review fin
 3. Pass: the theme change repaints every tab immediately.
 4. Pass: Face ID lock works.
 5. Pass: net worth includes unassigned money.
+
+---
+
+## Privacy cover over sheets — 2026-12-07
+
+QA item 2 is fixed in code: `Baseline/Security/PrivacyShield.swift` shows `PrivacyCoverView` in its own `UIWindow` above `.alert` level on `UIScene.willDeactivateNotification` and hides it on `didActivateNotification`. `AppLockGate`'s overlay stays as a fallback. The Privacy screen copy now claims sheets are covered, so if the device retest fails, that copy must be reverted. CI is green, with 5 new `PrivacyShieldTests`. Shipped as TestFlight **build 7** (run 47823980676). **Awaiting the owner's device retest.** README lines 94–98 ("Known gap… does not extend over a presented sheet") are now stale; the owner has not yet approved editing them.
