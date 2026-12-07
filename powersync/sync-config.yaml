@@ -3,6 +3,11 @@
 # Paste this into the PowerSync dashboard (Sync Streams), which validates it
 # against the live Supabase schema before deploying.
 #
+# `household_members` is read by `my_households` but not synced itself: it has
+# no single `id` column, which every synced row needs, and the app has no use
+# for bare user ids. It stays in the `powersync` publication so membership
+# changes still reach devices.
+#
 # A device receives every household it belongs to and that household's whole
 # ledger. Supabase RLS applies the same membership rule to uploads, so what a
 # device can see and what it can change agree.
@@ -16,7 +21,6 @@ streams:
       my_households: SELECT household_id FROM household_members WHERE user_id = auth.user_id()
     queries:
       - SELECT * FROM households WHERE id IN my_households
-      - SELECT * FROM household_members WHERE household_id IN my_households
       - SELECT * FROM accounts WHERE household_id IN my_households
       - SELECT * FROM categories WHERE household_id IN my_households
       - SELECT * FROM recurring_rules WHERE household_id IN my_households
