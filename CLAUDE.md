@@ -293,3 +293,12 @@ This work is on branch **`phase2-sync`**, draft PR #1. `main` still holds the Te
   - A no-unique `(budget_id, category_id)` constraint.
   - A sync indicator.
 - TestFlight **build 10** was uploaded from `phase2-sync`. It is the first synced build, and the owner's device test is pending. The build numbers jumped because dry runs consume run numbers.
+
+**Update: first-run onboarding (build 11).**
+- Owner request: a friendly first run. That means a skippable tutorial, then choosing currency, opening balances and categories before using the app.
+- Built in `Baseline/Features/Onboarding/` (`FirstRunView`, `SetupSteps`, `FirstRunSetupModel`, `StarterCatalog`), with `HouseholdSetupService` writing all choices in one transaction.
+- The tutorial can be replayed from Settings.
+- "Setup finished" means the household has at least one account. `SignedInRoot` waits for the first sync, then checks.
+- Joiners see only the tutorial.
+- Migration `20261209000000_household_setup_choices.sql` gives `create_household` a `seed_defaults` flag, defaulting to true for older builds. The app passes false, so the server seeds only Uncategorized. It is applied to production.
+- 39 database tests pass. CI is green. TestFlight **build 11** is uploaded from `phase2-sync` and supersedes build 10 for testing.
