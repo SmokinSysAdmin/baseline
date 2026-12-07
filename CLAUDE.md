@@ -221,3 +221,30 @@ Unchanged: get the first macOS CI run green. After that, the deferred review fin
 QA item 2 is fixed in code: `Baseline/Security/PrivacyShield.swift` shows `PrivacyCoverView` in its own `UIWindow` above `.alert` level on `UIScene.willDeactivateNotification` and hides it on `didActivateNotification`. `AppLockGate`'s overlay stays as a fallback. The Privacy screen copy now claims sheets are covered, so if the device retest fails, that copy must be reverted. CI is green, with 5 new `PrivacyShieldTests`. Shipped as TestFlight **build 7** (run 47823980676). **Awaiting the owner's device retest.** README lines 94–98 ("Known gap… does not extend over a presented sheet") are now stale; the owner has not yet approved editing them.
 
 **Update, same day:** the owner confirmed on build 7 that the app-switcher card is covered with a sheet open. The README was revised with the owner's approval: status banner, app-lock description, the removed sheet-gap limitation, and the Status section.
+
+---
+
+## Session log — 2026-12-07: Phase 2 started
+
+**Owner decisions:** official PowerSync with its own SQLite, not SwiftData. The app's storage layer will be rebuilt on it. It runs on the free PowerSync Cloud plan. The owner said to proceed with Phase 2.
+
+**Cleanups done:** the Swift 6 warnings are fixed (`nonisolated static let` on `defaultBackfillLimit` and `seedVersionKey`; `ScopeSelector` traits). CI uses `actions/checkout@v6` and `upload-artifact@v6` (Node 24). CI now has no warnings. The untracked `baseline_icon.png` is still in the repo root. Deleting it was blocked by the permission classifier, so the owner must delete it.
+
+**Step 1 (server) done and green:**
+- `supabase/migrations/20261207000000_household_ledger.sql` defines the tables:
+  - Households, members, and invites. Invites are 12-hex-char codes, single-use, and expire after 7 days.
+  - Six ledger tables with snake_case mirrors of the SwiftData fields.
+- RLS limits every row to `private.is_household_member(household_id)`.
+- Composite `(household_id, id)` foreign keys stop rows referencing another household's rows. They use `ON DELETE SET NULL (col)`.
+- `create_household()` seeds the starter categories and the Cash account server-side.
+- The partial unique index `(household_id, occurrence_key)` is a backstop. **The app must derive recurring transaction ids deterministically** (UUIDv5 of rule id + occurrence key), so that two offline phones upload the same row.
+- The publication `powersync` is part of the migration. The replication role is not, because it has a password.
+- `supabase/tests/household_ledger_test.sql` holds 24 pgTAP tests. The `.github/workflows/database.yml` workflow runs `supabase db start`, `supabase test db`, and `supabase db lint`.
+- `powersync/sync-config.yaml` has the Sync Streams, edition 3. It has not been validated against a live instance yet; the dashboard validates it on deploy.
+
+**Next steps:**
+- **Step 2 (owner):** create the Supabase project and the PowerSync instance.
+- **Step 3:** the iOS rebuild on the PowerSync Swift SDK, with GRDB as the officially supported ORM option. It also needs:
+  - Sign-in with Apple, Google, and email.
+  - A one-time import of the existing on-device SwiftData ledger.
+- **Step 4:** a web app at unsecureconnection.com, online-only against Supabase.
