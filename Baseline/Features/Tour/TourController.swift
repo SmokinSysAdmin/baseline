@@ -98,7 +98,7 @@ final class TourController {
         self.doneKey = Self.doneKey(for: userID)
     }
 
-    static func doneKey(for userID: UUID) -> String {
+    nonisolated static func doneKey(for userID: UUID) -> String {
         "baseline.tour.done.\(userID.uuidString.lowercased())"
     }
 
