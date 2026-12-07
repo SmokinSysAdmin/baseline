@@ -25,7 +25,8 @@ import SwiftUI
 /// 1. **The privacy cover**, drawn whenever the scene is not `.active`. This is
 ///    separate from the lock on purpose: it must appear even for a user who never
 ///    armed the lock, because the app-switcher snapshot is taken regardless. See
-///    ``PrivacyCoverView``.
+///    ``PrivacyCoverView``. This overlay cannot reach a presented sheet;
+///    ``PrivacyShield`` covers those from a window of its own.
 ///
 /// 2. **Forwarding scene phases** to ``AppLockController/handleScenePhase(_:)``.
 ///    The controller — not this view — owns the rules about which phases matter,

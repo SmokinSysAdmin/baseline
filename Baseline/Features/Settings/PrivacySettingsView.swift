@@ -41,23 +41,13 @@ import SwiftUI
 /// anything, so a switch here could only ever be a switch for turning a protection
 /// off. It is reported as a fact instead.
 ///
-/// ## Known gap: the cover does not extend over a presented sheet
+/// ## Sheets are covered too
 ///
-/// The copy in ``coverSection`` is scoped to "Baseline's own screens" rather than
-/// stating an absolute, because the cover genuinely does not reach everything.
-/// ``AppLockGate`` attaches it with `.overlay` on the gate's content, which lives in
-/// the presenting view controller's view. A SwiftUI `.sheet` is hosted by a
-/// *separately presented* `UIViewController` sitting above that one in the same
-/// window — so the overlay renders **underneath** any open sheet, while the
-/// app-switcher snapshot photographs the whole window. Someone halfway through the
-/// transaction editor who swipes up gets the amount, account, category and note in
-/// that snapshot. Every sheet in the app is affected, not just that one.
-///
-/// The fix is a window-level cover: a `UIWindowSceneDelegate` that adds its own
-/// `UIWindow` above `.alert` level on the way out. That is a lifecycle change which
-/// cannot be verified without running on a device, so it is **deferred to Phase 2**.
-/// Until it lands, do not restore an absolute claim to the copy below — the sentence
-/// would be describing protection the app does not have.
+/// ``AppLockGate``'s overlay renders underneath any open sheet, which build 6
+/// showed on a device: the app-switcher card displayed a half-typed transaction.
+/// ``PrivacyShield`` now covers the whole scene from its own window above `.alert`
+/// level, and the copy in ``coverSection`` says so. If that window is ever
+/// removed, the copy has to go back to excluding sheets.
 ///
 /// ## What is deliberately absent
 ///
@@ -216,7 +206,7 @@ struct PrivacySettingsView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
-                    Text("Baseline covers its own screens in the app switcher, whether or not the app lock is on. A panel you've slid up over them — adding a transaction, editing a budget — isn't covered yet, so it can still appear in that snapshot.")
+                    Text("Baseline covers its screens in the app switcher, whether or not the app lock is on — including a panel you've slid up, like adding a transaction or editing a budget.")
                         .font(Typography.body)
                         .foregroundStyle(Palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)

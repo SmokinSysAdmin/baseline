@@ -288,18 +288,18 @@ These are outside CI and nobody else can do them for you.
 
 1. **A paid Apple Developer Program membership.** TestFlight is not available on a
    free account.
-2. **An App Store Connect API key with the App Manager role.** Create it on the Team
-   Keys page. **The `.p8` file downloads exactly once** — if you lose it, revoke the
+2. **An App Store Connect API key with the Admin role.** Create it on the Team
+   Keys page. App Manager is not enough: the export step uses cloud-managed
+   signing, which fails with "Cloud signing permission error" on any other role. **The `.p8` file downloads exactly once** — if you lose it, revoke the
    key and create a new one.
 3. **Set `PRODUCT_BUNDLE_IDENTIFIER`.** *Done:* it is
    `com.unsecureconnection.baseline` (tests: `com.unsecureconnection.baseline.tests`),
    registered as an App ID at developer.apple.com, with the matching App Store
    Connect app record **Baseline_BK**.
-4. **Add a 1024×1024 marketing icon.** The shipped
-   `Baseline/Resources/Assets.xcassets/AppIcon.appiconset/` contains only a
-   `Contents.json` and **no image files**, so the first upload **will be rejected**
-   until you add one. The workflow's `altool --validate-app` step catches this
-   before the upload rather than after it.
+4. **Add a 1024×1024 marketing icon.** *Done:*
+   `Baseline/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png`, an opaque
+   1024×1024 PNG. `Scripts/validate_all.py` fails if it goes missing, changes size
+   or gains transparency.
 
 `DEVELOPMENT_TEAM` is deliberately unset in the committed project; the archive step
 injects it from the secret, and `ExportOptions.plist` is generated at runtime so the

@@ -60,6 +60,10 @@ struct BaselineApp: App {
     /// `nil` bundle identifier would silently produce an unfilterable log line.
     private static let logger = Logger(subsystem: "com.unsecureconnection.baseline", category: "storage")
 
+    /// Held for the life of the app; it covers sheets in the app-switcher
+    /// snapshot, which ``AppLockGate``'s overlay cannot reach.
+    private let privacyShield = PrivacyShield()
+
     private let settings: any SettingsStore
     private let lockController: AppLockController
     private let router: AppRouter
