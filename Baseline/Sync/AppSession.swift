@@ -36,6 +36,14 @@ final class AppSession {
     /// While a create or join request is in flight.
     private(set) var isWorking = false
 
+    /// Bumped when the open household's ledger is replaced wholesale, such as
+    /// after it is erased, so the signed-in screens rebuild from scratch.
+    private(set) var ledgerGeneration = 0
+
+    /// Set by ``eraseHousehold(confirmingName:)``: the next first-run check
+    /// waits for the erased rows to leave this phone before deciding.
+    @ObservationIgnored private(set) var expectsEmptyLedger = false
+
     @ObservationIgnored private let client: SupabaseClient
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var authTask: Task<Void, Never>?
@@ -178,6 +186,46 @@ final class AppSession {
         return (try? await context.database.get(
             sql: "SELECT count(*) FROM ps_crud", parameters: []
         ) { row in try row.getInt(index: 0) }) ?? 0
+    }
+
+    /// The signed-in user, while there is one.
+    var currentUserID: UUID? { userID }
+
+    // MARK: - Starting over
+
+    /// Empties the household's ledger on the server, for every member, and
+    /// sends this phone back through the tutorial and setup. Owners only;
+    /// `name` must match the household's name.
+    func eraseHousehold(confirmingName name: String) async throws {
+        guard case .ready(let context) = phase else { return }
+        struct Params: Encodable {
+            let target_household: String
+            let confirm_name: String
+        }
+        _ = try await client
+            .rpc("erase_household", params: Params(target_household: context.householdID.ledgerText, confirm_name: name))
+            .execute()
+        FirstRunFlags.reset()
+        expectsEmptyLedger = true
+        ledgerGeneration += 1
+    }
+
+    func consumeExpectsEmptyLedger() -> Bool {
+        defer { expectsEmptyLedger = false }
+        return expectsEmptyLedger
+    }
+
+    /// Permanently deletes this user's login and every household they
+    /// created, then signs this phone out.
+    func deleteAccount() async throws {
+        struct Result: Decodable { let deleted: Bool }
+        // Functions are invoked with POST and the user's access token.
+        let result: Result = try await client.functions.invoke("delete-account")
+        guard result.deleted else { throw ServiceError.refused(reason: "Your account wasn't deleted. Please try again.") }
+        FirstRunFlags.reset()
+        // The login no longer exists, so only the local session is removed;
+        // the sign-out event then wipes this phone's copy of the ledger.
+        try? await client.auth.signOut(scope: .local)
     }
 
     /// Signs out of this phone only. Other family members' phones, and this

@@ -82,6 +82,7 @@ struct SettingsView: View {
             appearanceSection
             privacySection
             aboutSection
+            DangerZoneSection()
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)

@@ -220,11 +220,15 @@ enum LedgerQueries {
 
     // MARK: - Households
 
-    static let householdsSQL = "SELECT id, name FROM households"
+    static let householdsSQL = "SELECT id, name, created_by FROM households"
 
     @Sendable
     static func household(_ row: SqlCursor) throws -> HouseholdSnapshot {
-        HouseholdSnapshot(id: try row.uuid("id"), name: try row.getString(name: "name"))
+        HouseholdSnapshot(
+            id: try row.uuid("id"),
+            name: try row.getString(name: "name"),
+            createdBy: try row.optionalUUID("created_by")
+        )
     }
 }
 
@@ -232,6 +236,9 @@ enum LedgerQueries {
 struct HouseholdSnapshot: Identifiable, Equatable, Hashable, Sendable {
     let id: UUID
     let name: String
+    /// Who set the household up; used to decide who sees owner-only actions.
+    /// The server enforces ownership itself, so this only hides buttons.
+    let createdBy: UUID?
 }
 
 /// A row the local database holds that the app cannot read. Never expected:

@@ -38,6 +38,14 @@ struct FirstRunView: View {
     }
 }
 
+/// Per-device memory of which first-run guides have been seen.
+enum FirstRunFlags {
+    /// Forgets them all, so the next start looks brand new.
+    static func reset() {
+        UserDefaults.standard.removeObject(forKey: TutorialView.seenKey)
+    }
+}
+
 /// A few swipeable pages explaining the app, skippable from every page and
 /// replayable from Settings.
 struct TutorialView: View {

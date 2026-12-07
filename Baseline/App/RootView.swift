@@ -70,8 +70,9 @@ struct RootView: View {
                 settings: settings,
                 authenticator: authenticator
             )
-            // A different household is a different environment, not an update.
-            .id(ledger.householdID)
+            // A different household, or an erased one, is a different
+            // environment, not an update.
+            .id("\(ledger.householdID.ledgerText)-\(session.ledgerGeneration)")
         }
     }
 }
@@ -87,6 +88,7 @@ private struct SignedInRoot: View {
 
     private let router: AppRouter
     private let lockController: AppLockController
+    private let session: AppSession
 
     @State private var appEnvironment: AppEnvironment
     @State private var launchFailureMessage: String?
@@ -113,6 +115,7 @@ private struct SignedInRoot: View {
     ) {
         self.router = router
         self.lockController = lockController
+        self.session = session
         _appEnvironment = State(initialValue: AppEnvironment(
             ledger: ledger,
             session: session,
@@ -159,10 +162,20 @@ private struct SignedInRoot: View {
     private func checkFirstRun() async {
         let context = appEnvironment.ledgerContext
         try? await context.database.waitForFirstSync()
-        let accounts = (try? await context.database.get(
-            sql: "SELECT count(*) FROM accounts WHERE household_id = ?",
-            parameters: [context.householdID.ledgerText]
-        ) { row in try row.getInt(index: 0) }) ?? 0
+        func accountCount() async -> Int {
+            (try? await context.database.get(
+                sql: "SELECT count(*) FROM accounts WHERE household_id = ?",
+                parameters: [context.householdID.ledgerText]
+            ) { row in try row.getInt(index: 0) }) ?? 0
+        }
+        var accounts = await accountCount()
+        if session.consumeExpectsEmptyLedger() {
+            // Just erased: the deletions are on their way down from the server.
+            for _ in 0..<60 where accounts > 0 {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                accounts = await accountCount()
+            }
+        }
         let setup = accounts == 0
         let tutorial = !TutorialView.hasBeenSeen
         firstRun = (setup || tutorial) ? .needed(setup: setup, tutorial: tutorial) : .done

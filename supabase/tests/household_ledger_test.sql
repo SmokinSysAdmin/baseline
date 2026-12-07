@@ -10,7 +10,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(39);
+select plan(48);
 
 insert into auth.users (id, email, aud, role) values
   ('11111111-1111-1111-1111-111111111111', 'alex@example.com', 'authenticated', 'authenticated'),
@@ -212,6 +212,42 @@ select is(
 select is(
   (select count(*)::int from accounts where household_id = current_setting('test.blank')::uuid),
   0, 'and no accounts, which is how the app knows setup is unfinished');
+
+-- ---------------------------------------------------------------- erase & delete
+select throws_ok(
+  format('select public.erase_household(%L::uuid, %L)', current_setting('test.alex_home'), 'Alex family'),
+  '42501', 'Only the household owner can erase it', 'only the owner can erase a household');
+
+select pg_temp.sign_in('11111111-1111-1111-1111-111111111111');
+select throws_ok(
+  format('select public.erase_household(%L::uuid, %L)', current_setting('test.alex_home'), 'Wrong name'),
+  'P0001', 'The name typed does not match this household', 'erasing needs the household name typed');
+select lives_ok(
+  format('select public.erase_household(%L::uuid, %L)', current_setting('test.alex_home'), '  alex FAMILY '),
+  'the owner can erase their household, name typed loosely');
+select is(
+  (select count(*)::int from accounts where household_id = current_setting('test.alex_home')::uuid)
+  + (select count(*)::int from transactions where household_id = current_setting('test.alex_home')::uuid),
+  0, 'erasing removes every account and entry');
+select is(
+  (select count(*)::int from categories where household_id = current_setting('test.alex_home')::uuid and is_system),
+  1, 'but keeps Uncategorized');
+select is(
+  (select count(*)::int from households where id = current_setting('test.alex_home')::uuid),
+  1, 'and the household itself, so setup can run again');
+
+select throws_ok(
+  $$select public.delete_owned_households('11111111-1111-1111-1111-111111111111')$$,
+  '42501', null, 'the app cannot call the account-deletion helper directly');
+reset role;
+set local role service_role;
+select is(
+  public.delete_owned_households('11111111-1111-1111-1111-111111111111'),
+  1, 'deleting an account deletes the households that person created');
+reset role;
+select is(
+  (select count(*)::int from households where id = current_setting('test.alex_home')::uuid),
+  0, 'and they are gone');
 
 select * from finish();
 rollback;
