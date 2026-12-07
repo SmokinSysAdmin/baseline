@@ -33,7 +33,7 @@ final class LedgerServicesTests: XCTestCase {
     }
 
     private func text(_ sql: String, _ parameters: [Sendable?]) async throws -> String? {
-        try await database.get(sql: sql, parameters: parameters) { row in try row.getStringOptional(index: 0) }
+        try await database.get(sql: sql, parameters: parameters) { row in row.getStringOptional(index: 0) }
     }
 
     private func makeAccount(_ name: String = "Wallet", currency: String = "CAD") async throws -> UUID {
@@ -59,7 +59,8 @@ final class LedgerServicesTests: XCTestCase {
         )
     }
 
-    private func makeTransaction(account: UUID? = nil, category: UUID? = nil, amount: Int = 1_250) async throws -> UUID {
+    /// The validator requires both an account and a category.
+    private func makeTransaction(account: UUID, category: UUID, amount: Int = 1_250) async throws -> UUID {
         try await LedgerTransactionService(writer: writer).create(
             TransactionDraft(amount: Money(minorUnits: amount), kind: .expense, date: Date(),
                              accountID: account, categoryID: category)
@@ -86,7 +87,7 @@ final class LedgerServicesTests: XCTestCase {
 
     func testATransactionTakesItsAccountsCurrencyAndIsQueuedForUpload() async throws {
         let account = try await makeAccount(currency: "CAD")
-        let id = try await makeTransaction(account: account)
+        let id = try await makeTransaction(account: account, category: try await makeCategory())
 
         let currency = try await text("SELECT currency_code FROM transactions WHERE id = ?", [id.ledgerText])
         XCTAssertEqual(currency, "CAD")
@@ -111,7 +112,8 @@ final class LedgerServicesTests: XCTestCase {
     func testUpdatingAMissingTransactionReportsNotFound() async throws {
         await assertThrowsServiceError("notFound") {
             try await LedgerTransactionService(writer: self.writer).update(
-                UUID(), with: TransactionDraft(amount: Money(minorUnits: 100), kind: .expense, date: Date())
+                UUID(), with: TransactionDraft(amount: Money(minorUnits: 100), kind: .expense, date: Date(),
+                                               accountID: UUID(), categoryID: UUID())
             )
         }
     }
@@ -120,8 +122,9 @@ final class LedgerServicesTests: XCTestCase {
         let foreign = try await LedgerAccountService(writer: LedgerWriter(database: database, householdID: UUID()))
             .create(AccountDraft(name: "Theirs", kind: .cash, currencyCode: "USD",
                                  symbolName: "banknote.fill", colorHex: "#0F5257"))
+        let category = try await makeCategory()
         await assertThrowsServiceError("notFound") {
-            _ = try await self.makeTransaction(account: foreign)
+            _ = try await self.makeTransaction(account: foreign, category: category)
         }
     }
 
@@ -130,7 +133,7 @@ final class LedgerServicesTests: XCTestCase {
     func testDeletingAnAccountCanMoveItsTransactionsAndTheirCurrency() async throws {
         let wallet = try await makeAccount("Wallet", currency: "CAD")
         let card = try await makeAccount("Card", currency: "USD")
-        let entry = try await makeTransaction(account: wallet)
+        let entry = try await makeTransaction(account: wallet, category: try await makeCategory())
 
         try await LedgerAccountService(writer: writer).delete(wallet, strategy: .reassign(to: card))
 
@@ -142,13 +145,15 @@ final class LedgerServicesTests: XCTestCase {
 
     func testDeletingAnAccountCanDeleteItsTransactions() async throws {
         let wallet = try await makeAccount()
-        _ = try await makeTransaction(account: wallet)
-        _ = try await makeTransaction()
+        let card = try await makeAccount("Card")
+        let category = try await makeCategory()
+        _ = try await makeTransaction(account: wallet, category: category)
+        let survivor = try await makeTransaction(account: card, category: category)
 
         try await LedgerAccountService(writer: writer).delete(wallet, strategy: .deleteTransactions)
 
-        let remaining = try await count("SELECT count(*) FROM transactions")
-        XCTAssertEqual(remaining, 1, "only the entry that had no account survives")
+        let remaining = try await text("SELECT group_concat(id) FROM transactions", [])
+        XCTAssertEqual(remaining, survivor.ledgerText, "only the other account's entry survives")
     }
 
     func testAnAccountCannotBeReassignedToItself() async throws {
@@ -172,10 +177,9 @@ final class LedgerServicesTests: XCTestCase {
     func testDeletingACategoryMovesEntriesToUncategorizedAndDropsItsLimits() async throws {
         let system = try await makeCategory(isSystem: true)
         let groceries = try await makeCategory("Groceries")
-        let entry = try await makeTransaction(category: groceries)
+        let entry = try await makeTransaction(account: try await makeAccount(), category: groceries)
         let budgets = LedgerBudgetService(writer: writer)
-        let budget = try await budgets.create(BudgetDraft(name: "Monthly", startMonth: MonthKey(year: 2026, month: 12),
-                                                         colorHex: "#0F5257"))
+        let budget = try await budgets.create(monthlyBudget(limiting: groceries))
         try await budgets.setLimit(budgetID: budget, categoryID: groceries, limit: Money(minorUnits: 40_000))
 
         try await LedgerCategoryService(writer: writer).delete(groceries, reassigningTo: nil)
@@ -188,11 +192,17 @@ final class LedgerServicesTests: XCTestCase {
 
     // MARK: - Budgets
 
+    /// The validator requires at least one limit. The service stores the budget
+    /// only; the editor then sets each limit, as the tests do.
+    private func monthlyBudget(limiting category: UUID) -> BudgetDraft {
+        BudgetDraft(name: "Monthly", startMonth: MonthKey(year: 2026, month: 12), colorHex: "#0F5257",
+                    limits: [BudgetLimitDraft(categoryID: category, limit: Money(minorUnits: 40_000))])
+    }
+
     func testSettingALimitTwiceUpdatesRatherThanDuplicates() async throws {
         let groceries = try await makeCategory()
         let budgets = LedgerBudgetService(writer: writer)
-        let budget = try await budgets.create(BudgetDraft(name: "Monthly", startMonth: MonthKey(year: 2026, month: 12),
-                                                         colorHex: "#0F5257"))
+        let budget = try await budgets.create(monthlyBudget(limiting: groceries))
 
         try await budgets.setLimit(budgetID: budget, categoryID: groceries, limit: Money(minorUnits: 40_000))
         try await budgets.setLimit(budgetID: budget, categoryID: groceries, limit: Money(minorUnits: 50_000))
