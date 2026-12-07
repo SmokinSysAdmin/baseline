@@ -1,0 +1,25 @@
+# PowerSync Sync Streams for Baseline: which rows reach each signed-in device.
+#
+# Paste this into the PowerSync dashboard (Sync Streams), which validates it
+# against the live Supabase schema before deploying.
+#
+# A device receives every household it belongs to and that household's whole
+# ledger. Supabase RLS applies the same membership rule to uploads, so what a
+# device can see and what it can change agree.
+config:
+  edition: 3
+
+streams:
+  household_ledger:
+    auto_subscribe: true
+    with:
+      my_households: SELECT household_id FROM household_members WHERE user_id = auth.user_id()
+    queries:
+      - SELECT * FROM households WHERE id IN my_households
+      - SELECT * FROM household_members WHERE household_id IN my_households
+      - SELECT * FROM accounts WHERE household_id IN my_households
+      - SELECT * FROM categories WHERE household_id IN my_households
+      - SELECT * FROM recurring_rules WHERE household_id IN my_households
+      - SELECT * FROM transactions WHERE household_id IN my_households
+      - SELECT * FROM budgets WHERE household_id IN my_households
+      - SELECT * FROM budget_limits WHERE household_id IN my_households
