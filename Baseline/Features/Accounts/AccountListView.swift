@@ -1,4 +1,3 @@
-import SwiftData
 import SwiftUI
 
 /// Which sheet the accounts screen currently has up.
@@ -24,18 +23,14 @@ private enum AccountSheetRoute: Identifiable {
 
 /// Every account, with its balance, under a header that totals them by currency.
 ///
-/// ## Rows come from `@Query`, balances from the domain layer
-/// Both `@Query`s are the simplest SwiftData offers — a sort on a stored
-/// primitive, no `#Predicate` (banned project-wide), no relationship traversal —
-/// and both are re-run automatically whenever `AccountService` or any other
-/// service saves on the same `mainContext`. So archiving, editing or deleting
-/// updates this screen with no refresh call anywhere. The records are mapped to
-/// snapshots immediately so nothing below this file holds a `@Model` object, and
+/// ## Rows come from the ledger store, balances from the domain layer
+/// Both lists come from ``LedgerStore``, which PowerSync keeps current, so
+/// archiving, editing or deleting updates this screen with no refresh call
+/// anywhere, including changes made on another family member's phone.
 /// ``AccountListViewModel`` folds the ledger into balances in Swift.
 ///
-/// The transactions query is the price of showing a balance at all: a balance is
-/// an opening balance plus the signed sum of an account's transactions, and
-/// `AccountBalanceCalculator` needs the ledger to compute one.
+/// The transactions are the price of showing a balance at all: a balance is
+/// an opening balance plus the signed sum of an account's transactions.
 ///
 /// ## Archive is the primary destructive action
 /// The trailing swipe offers Archive first and Delete second, and Delete only
@@ -46,24 +41,15 @@ struct AccountListView: View {
 
     @Environment(AppEnvironment.self) private var appEnvironment
 
-    /// The user's own ordering, exactly as `SwiftDataAccountRepository` sorts.
-    @Query(sort: \AccountRecord.sortIndex, order: .forward)
-    private var accountRecords: [AccountRecord]
-
-    /// The whole ledger, for balances. Sorted newest-first only so the order is
-    /// deterministic; the fold does not care.
-    @Query(sort: \TransactionRecord.date, order: .reverse)
-    private var transactionRecords: [TransactionRecord]
-
     @State private var viewModel = AccountListViewModel()
     @State private var sheetRoute: AccountSheetRoute?
 
     private var accountSnapshots: [AccountSnapshot] {
-        AccountMapper.snapshots(from: accountRecords)
+        appEnvironment.ledger.accounts
     }
 
     private var transactionSnapshots: [TransactionSnapshot] {
-        TransactionMapper.snapshots(from: transactionRecords)
+        appEnvironment.ledger.transactions
     }
 
     var body: some View {
@@ -225,12 +211,12 @@ struct AccountListView: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if account.isArchived {
                 Button("Restore") {
-                    viewModel.unarchive(account.id, using: appEnvironment.accountService)
+                    Task { await viewModel.unarchive(account.id, using: appEnvironment.accountService) }
                 }
                 .tint(Palette.brand)
             } else {
                 Button("Archive") {
-                    viewModel.archive(account.id, using: appEnvironment.accountService)
+                    Task { await viewModel.archive(account.id, using: appEnvironment.accountService) }
                 }
                 .tint(Palette.brand)
             }
@@ -269,14 +255,14 @@ struct AccountListView: View {
                 affectedTransactionCount: viewModel.transactionCount(for: account.id),
                 reassignmentTargets: viewModel.reassignmentTargets(excluding: account.id),
                 onArchiveInstead: {
-                    viewModel.archive(account.id, using: appEnvironment.accountService)
+                    Task { await viewModel.archive(account.id, using: appEnvironment.accountService) }
                 },
                 onDelete: { strategy in
-                    viewModel.delete(
+                    Task { await viewModel.delete(
                         account.id,
                         strategy: strategy,
                         using: appEnvironment.accountService
-                    )
+                    ) }
                 }
             )
         }
@@ -285,7 +271,6 @@ struct AccountListView: View {
 
 #Preview {
     NavigationStack { AccountListView() }
-        .modelContainer(PreviewSupport.container)
         .environment(PreviewSupport.environment)
         .environment(PreviewSupport.router)
         .preferredColorScheme(.dark)

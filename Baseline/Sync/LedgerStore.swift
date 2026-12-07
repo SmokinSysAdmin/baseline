@@ -15,10 +15,10 @@ import PowerSync
 @MainActor
 final class LedgerStore {
 
-    /// Sorted by `sortIndex`, as the account list shows them.
+    /// Sorted by `sortIndex`, then name, as the account list shows them.
     private(set) var accounts: [AccountSnapshot] = []
 
-    /// Sorted by `sortIndex`.
+    /// Sorted by `sortIndex`, then name.
     private(set) var categories: [CategorySnapshot] = []
 
     /// Newest first.
@@ -32,6 +32,9 @@ final class LedgerStore {
 
     /// Newest first, each with its limits in order.
     private(set) var budgets: [BudgetSnapshot] = []
+
+    /// The household this ledger belongs to, once it has synced down.
+    private(set) var household: HouseholdSnapshot?
 
     /// Set when a watch query fails. The lists keep their last good contents.
     private(set) var failure: String?
@@ -53,11 +56,14 @@ final class LedgerStore {
         guard tasks.isEmpty else { return }
         let household = householdID.ledgerText
 
+        watch(LedgerQueries.householdsSQL + " WHERE id = ?", household, LedgerQueries.household) { store, rows in
+            store.household = rows.first
+        }
         watch(LedgerQueries.accountsSQL, household, LedgerQueries.account) { store, rows in
-            store.accounts = rows.sorted { $0.sortIndex < $1.sortIndex }
+            store.accounts = rows.sorted { ($0.sortIndex, $0.name) < ($1.sortIndex, $1.name) }
         }
         watch(LedgerQueries.categoriesSQL, household, LedgerQueries.category) { store, rows in
-            store.categories = rows.sorted { $0.sortIndex < $1.sortIndex }
+            store.categories = rows.sorted { ($0.sortIndex, $0.name) < ($1.sortIndex, $1.name) }
         }
         watch(LedgerQueries.transactionsSQL, household, LedgerQueries.transaction) { store, rows in
             store.transactions = rows.sorted { $0.date > $1.date }

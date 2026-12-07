@@ -222,9 +222,9 @@ final class BudgetDetailViewModel {
     // MARK: - Actions
 
     /// Deletes this budget. The caller dismisses on `true`.
-    func delete(using service: BudgetService) -> Bool {
+    func delete(using service: BudgetService) async -> Bool {
         do {
-            try service.delete(budgetID)
+            try await service.delete(budgetID)
             errorMessage = nil
             return true
         } catch {

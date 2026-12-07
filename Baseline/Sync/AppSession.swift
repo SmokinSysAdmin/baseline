@@ -71,6 +71,49 @@ final class AppSession {
         }
     }
 
+    // MARK: - Signing in
+
+    /// Completes Sign in with Apple with the identity token Apple returned and
+    /// the unhashed nonce whose hash went into the request.
+    func signInWithApple(idToken: String, nonce: String) async {
+        await authenticate("Apple sign-in") {
+            _ = try await self.client.auth.signInWithIdToken(
+                credentials: OpenIDConnectCredentials(provider: .apple, idToken: idToken, nonce: nonce)
+            )
+        }
+    }
+
+    /// Opens Google's sign-in page in a secure browser sheet.
+    func signInWithGoogle() async {
+        await authenticate("Google sign-in") {
+            _ = try await self.client.auth.signInWithOAuth(provider: .google, redirectTo: Backend.authCallbackURL)
+        }
+    }
+
+    /// Emails a 6-digit sign-in code, creating the account on first use.
+    func sendEmailCode(to email: String) async -> Bool {
+        var sent = false
+        await authenticate("email code") {
+            try await self.client.auth.signInWithOTP(email: email)
+            sent = true
+        }
+        return sent
+    }
+
+    func verifyEmailCode(_ code: String, for email: String) async {
+        await authenticate("email verification") {
+            _ = try await self.client.auth.verifyOTP(email: email, token: code, type: .email)
+        }
+    }
+
+    /// Reports a sign-in failure to the user. Leaving the provider's sheet is
+    /// not a failure and says nothing.
+    func reportSignInFailure(_ error: Error) {
+        guard !Self.isCancellation(error) else { return }
+        Self.logger.error("Sign-in failed: \(String(describing: error), privacy: .public)")
+        errorMessage = Self.message(for: error)
+    }
+
     // MARK: - Households
 
     func createHousehold(named name: String) async {
@@ -193,12 +236,34 @@ final class AppSession {
         phase = .signedOut
     }
 
+    private func authenticate(_ operation: String, _ attempt: @escaping () async throws -> Void) async {
+        isWorking = true
+        errorMessage = nil
+        defer { isWorking = false }
+        do {
+            try await attempt()
+        } catch {
+            reportSignInFailure(error)
+        }
+    }
+
+    private static func isCancellation(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        let nsError = error as NSError
+        // ASAuthorizationError.canceled and ASWebAuthenticationSessionError.canceledLogin.
+        return (nsError.domain == "com.apple.AuthenticationServices.AuthorizationError" && nsError.code == 1001)
+            || (nsError.domain == "com.apple.AuthenticationServices.WebAuthenticationSession" && nsError.code == 1)
+    }
+
     private static func message(for error: Error) -> String {
         if let postgrest = error as? PostgrestError, postgrest.code == "P0002" {
             return "That invite code isn't valid. Codes work once and expire after 7 days."
         }
         if error is URLError {
             return "You're offline. Connect to the internet and try again."
+        }
+        if let auth = error as? AuthError, case .api(let message, _, _, _) = auth {
+            return message
         }
         return "Something went wrong. Please try again."
     }

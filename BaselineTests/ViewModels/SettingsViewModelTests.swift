@@ -1,5 +1,5 @@
 import Foundation
-import SwiftData
+import PowerSync
 import XCTest
 @testable import Baseline
 
@@ -363,38 +363,37 @@ final class SettingsViewModelTests: XCTestCase {
 
     // MARK: - AppEnvironment fixture
 
-    /// Everything one mirror test needs, kept together because the container has to
-    /// stay alive for its `mainContext` to remain usable — the same reason
-    /// ``TransactionEditorViewModelTests`` holds on to its own.
+    /// Everything one mirror test needs.
     private struct EnvironmentFixture {
-        let container: ModelContainer
         let store: InMemorySettingsStore
         let environment: AppEnvironment
     }
 
-    /// Builds an ``AppEnvironment`` on a throwaway in-memory store.
-    ///
-    /// The container is real rather than faked because `AppEnvironment.init` assembles
-    /// every repository and service from the context it is handed; there is no seam to
-    /// substitute and inventing one for two properties would be a layer of indirection
-    /// with a single implementation on either side of it. Nothing here is written to
-    /// the store — the mirrors under test only touch the settings object.
+    /// Builds an ``AppEnvironment`` over a throwaway in-memory ledger. Nothing is
+    /// written to it: the mirrors under test only touch the settings object.
     private func makeEnvironmentFixture(
         appearance: AppAppearance = .fallback,
         balancesHidden: Bool = false
     ) throws -> EnvironmentFixture {
-        let container = try ModelContainerFactory.makeInMemoryContainer()
+        let database = PowerSyncDatabase(schema: LedgerSchema.schema, dbFilename: ":memory:")
+        let household = UUID()
+        let ledger = LedgerContext(
+            database: database,
+            householdID: household,
+            store: LedgerStore(database: database, householdID: household)
+        )
         let store = InMemorySettingsStore(
             balancesHidden: balancesHidden,
             appearance: appearance
         )
         let environment = AppEnvironment(
-            context: container.mainContext,
+            ledger: ledger,
+            session: nil,
             settings: store,
             // Never exercised by these tests; `AppEnvironment` only stores it for
             // the privacy screen to read.
             authenticator: StubAuthenticator()
         )
-        return EnvironmentFixture(container: container, store: store, environment: environment)
+        return EnvironmentFixture(store: store, environment: environment)
     }
 }

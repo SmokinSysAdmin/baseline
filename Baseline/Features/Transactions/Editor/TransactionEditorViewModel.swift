@@ -53,6 +53,9 @@ final class TransactionEditorViewModel {
     /// Text for an ``ErrorBanner``: a failed load, or a failed save.
     private(set) var errorMessage: String?
 
+    /// While a save is in flight, so a second tap cannot save twice.
+    private(set) var isSaving = false
+
     let intent: Intent
 
     private let transactionService: TransactionService
@@ -69,7 +72,7 @@ final class TransactionEditorViewModel {
     private let calendar: Calendar
 
     /// `existing` is the entry being edited, or `nil` to create one. The service is
-    /// the only write path — never a `ModelContext` — and the two repositories are
+    /// the only write path, and the two repositories are
     /// the pickers' read paths. `calendar` defaults to the canonical UTC calendar so
     /// this type is constructible without an `AppEnvironment`; the app passes the
     /// user's own.
@@ -236,19 +239,22 @@ final class TransactionEditorViewModel {
     /// `throws` because there is exactly one thing the caller does with the answer —
     /// dismiss, or stay open — and the reason for a failure is already on
     /// ``errorMessage`` in words written for a person.
-    func save() -> Bool {
+    func save() async -> Bool {
+        guard !isSaving else { return false }
         let errors = validationErrors
         guard errors.isEmpty else {
             errorMessage = ServiceError.validationFailed(errors).message
             return false
         }
 
+        isSaving = true
+        defer { isSaving = false }
         do {
             switch intent {
             case .create:
-                try transactionService.create(draft, now: now)
+                try await transactionService.create(draft, now: now)
             case .edit(let id):
-                try transactionService.update(id, with: draft, now: now)
+                try await transactionService.update(id, with: draft, now: now)
             }
             errorMessage = nil
             return true

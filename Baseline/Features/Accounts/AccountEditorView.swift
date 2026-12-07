@@ -66,7 +66,7 @@ struct AccountEditorView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { attemptSave() }
-                        .disabled(!viewModel.canSave)
+                        .disabled(!viewModel.canSave || viewModel.isSaving)
                 }
             }
             .sheet(isPresented: $isPresentingSymbolPicker) {
@@ -283,8 +283,10 @@ struct AccountEditorView: View {
 
     /// Saves and closes, or stays open with the reason on the banner.
     private func attemptSave() {
-        if viewModel.save() {
-            dismiss()
+        Task {
+            if await viewModel.save() {
+                dismiss()
+            }
         }
     }
 }

@@ -1,4 +1,4 @@
-import SwiftData
+import PowerSync
 import XCTest
 @testable import Baseline
 
@@ -7,7 +7,7 @@ import XCTest
 /// The repositories are hand-built arrays — the view model only reads
 /// `unarchived()`, so "an archived category" or "a repository that fails" is a
 /// one-line scenario. `TransactionService` is the **real** one on an in-memory
-/// `ModelContainer`: the point of the save tests is that the draft this type
+/// PowerSync database: the point of the save tests is that the draft this type
 /// assembles is one the service actually accepts, which a stub could not show.
 ///
 /// Every expectation is hand-derived — amounts as the minor-unit count those keys
@@ -31,8 +31,8 @@ final class TransactionEditorViewModelTests: XCTestCase {
 
     // MARK: - Fresh draft
 
-    func testFreshDraftIsInvalidBecauseTheAmountIsZero() throws {
-        let fixture = try makeFixture()
+    func testFreshDraftIsInvalidBecauseTheAmountIsZero() async throws {
+        let fixture = try await makeFixture()
         let viewModel = fixture.viewModel
 
         XCTAssertEqual(viewModel.draft.amount, Money.zero)
@@ -48,8 +48,8 @@ final class TransactionEditorViewModelTests: XCTestCase {
 
     // MARK: - Keypad
 
-    func testTypedDigitsProduceTheExpectedAmount() throws {
-        let fixture = try makeFixture()
+    func testTypedDigitsProduceTheExpectedAmount() async throws {
+        let fixture = try await makeFixture()
         let viewModel = fixture.viewModel
 
         for digit in [1, 2, 5, 0] {
@@ -62,8 +62,8 @@ final class TransactionEditorViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.buffer.digits, "1250")
     }
 
-    func testDeletingADigitShrinksTheAmountFromTheRight() throws {
-        let fixture = try makeFixture()
+    func testDeletingADigitShrinksTheAmountFromTheRight() async throws {
+        let fixture = try await makeFixture()
         let viewModel = fixture.viewModel
 
         for digit in [1, 2, 5, 0] {
@@ -81,8 +81,8 @@ final class TransactionEditorViewModelTests: XCTestCase {
 
     // MARK: - canSave
 
-    func testCanSaveBecomesTrueOnceAmountAccountAndCategoryAreChosen() throws {
-        let fixture = try makeFixture()
+    func testCanSaveBecomesTrueOnceAmountAccountAndCategoryAreChosen() async throws {
+        let fixture = try await makeFixture()
         let viewModel = fixture.viewModel
         viewModel.loadReferenceData()
 
@@ -100,8 +100,8 @@ final class TransactionEditorViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.draft.amount, Money(minorUnits: 99))
     }
 
-    func testMissingAccountAndCategoryBothSurfaceAsFieldMessages() throws {
-        let fixture = try makeFixture()
+    func testMissingAccountAndCategoryBothSurfaceAsFieldMessages() async throws {
+        let fixture = try await makeFixture()
         let viewModel = fixture.viewModel
         viewModel.loadReferenceData()
 
@@ -116,8 +116,8 @@ final class TransactionEditorViewModelTests: XCTestCase {
 
     // MARK: - The category/kind invariant
 
-    func testChangingKindToIncomeClearsAnExpenseOnlyCategory() throws {
-        let fixture = try makeFixture()
+    func testChangingKindToIncomeClearsAnExpenseOnlyCategory() async throws {
+        let fixture = try await makeFixture()
         let viewModel = fixture.viewModel
         viewModel.loadReferenceData()
         viewModel.select(categoryID: groceriesID)
@@ -136,8 +136,8 @@ final class TransactionEditorViewModelTests: XCTestCase {
         )
     }
 
-    func testCategoryThatAllowsBothDirectionsSurvivesAKindChange() throws {
-        let fixture = try makeFixture()
+    func testCategoryThatAllowsBothDirectionsSurvivesAKindChange() async throws {
+        let fixture = try await makeFixture()
         let viewModel = fixture.viewModel
         viewModel.loadReferenceData()
         viewModel.select(categoryID: transfersID)
@@ -148,8 +148,8 @@ final class TransactionEditorViewModelTests: XCTestCase {
         XCTAssertFalse(viewModel.validationErrors.contains(.categoryKindMismatch))
     }
 
-    func testSelectableCategoriesExcludeArchivedAndWrongDirectionEntries() throws {
-        let fixture = try makeFixture()
+    func testSelectableCategoriesExcludeArchivedAndWrongDirectionEntries() async throws {
+        let fixture = try await makeFixture()
         let viewModel = fixture.viewModel
         viewModel.loadReferenceData()
 
@@ -162,7 +162,7 @@ final class TransactionEditorViewModelTests: XCTestCase {
 
     // MARK: - Editing an existing entry
 
-    func testEditingAnExistingSnapshotPrePopulatesTheDraft() throws {
+    func testEditingAnExistingSnapshotPrePopulatesTheDraft() async throws {
         let existing = SnapshotFixtures.makeTransaction(
             amount: Money(minorUnits: 4_285),
             kind: .expense,
@@ -172,7 +172,7 @@ final class TransactionEditorViewModelTests: XCTestCase {
             accountID: accountID,
             categoryID: groceriesID
         )
-        let fixture = try makeFixture(existing: existing)
+        let fixture = try await makeFixture(existing: existing)
         let viewModel = fixture.viewModel
         viewModel.loadReferenceData()
 
@@ -197,8 +197,8 @@ final class TransactionEditorViewModelTests: XCTestCase {
 
     // MARK: - Saving
 
-    func testSaveCreatesTheTransactionAndReportsSuccess() throws {
-        let fixture = try makeFixture()
+    func testSaveCreatesTheTransactionAndReportsSuccess() async throws {
+        let fixture = try await makeFixture()
         let viewModel = fixture.viewModel
         viewModel.loadReferenceData()
 
@@ -209,10 +209,11 @@ final class TransactionEditorViewModelTests: XCTestCase {
         viewModel.select(categoryID: groceriesID)
         viewModel.payee = "Corner Market"
 
-        XCTAssertTrue(viewModel.save())
+        let saved = await viewModel.save()
+        XCTAssertTrue(saved)
         XCTAssertNil(viewModel.errorMessage)
 
-        let stored = try fixture.transactionRepository.all()
+        let stored = try await fixture.storedTransactions()
         XCTAssertEqual(stored.count, 1)
         XCTAssertEqual(stored.first?.amount, Money(minorUnits: 4_285))
         XCTAssertEqual(stored.first?.kind, .expense)
@@ -221,25 +222,26 @@ final class TransactionEditorViewModelTests: XCTestCase {
         XCTAssertEqual(stored.first?.categoryID, groceriesID)
     }
 
-    func testSaveRefusesAnInvalidDraftAndWritesNothing() throws {
-        let fixture = try makeFixture()
+    func testSaveRefusesAnInvalidDraftAndWritesNothing() async throws {
+        let fixture = try await makeFixture()
         let viewModel = fixture.viewModel
         viewModel.loadReferenceData()
         viewModel.appendDigit(7)
 
-        XCTAssertFalse(viewModel.save())
+        let refused = await viewModel.save()
+        XCTAssertFalse(refused)
         XCTAssertEqual(
             viewModel.errorMessage,
             ServiceError.validationFailed([.missingAccount]).message,
             "the banner gets the generic validation sentence; the fields carry the specifics"
         )
-        let stored = try fixture.transactionRepository.all()
+        let stored = try await fixture.storedTransactions()
         XCTAssertTrue(stored.isEmpty, "a refused save must leave no partial record behind")
     }
 
-    func testSaveAppliesAnEditToTheExistingRecordRatherThanAddingOne() throws {
-        let fixture = try makeFixture()
-        let createdID = try fixture.transactionService.create(
+    func testSaveAppliesAnEditToTheExistingRecordRatherThanAddingOne() async throws {
+        let fixture = try await makeFixture()
+        let createdID = try await fixture.transactionService.create(
             TransactionDraft(
                 amount: Money(minorUnits: 1_000),
                 kind: .expense,
@@ -251,15 +253,16 @@ final class TransactionEditorViewModelTests: XCTestCase {
             now: referenceNow
         )
 
-        let found = try fixture.transactionRepository.byID(createdID)
+        let found = try await fixture.storedTransactions().first { $0.id == createdID }
         let saved = try XCTUnwrap(found)
         let editor = makeViewModel(existing: saved, fixture: fixture)
         editor.loadReferenceData()
         editor.appendDigit(5)
 
-        XCTAssertTrue(editor.save())
+        let edited = await editor.save()
+        XCTAssertTrue(edited)
 
-        let stored = try fixture.transactionRepository.all()
+        let stored = try await fixture.storedTransactions()
         XCTAssertEqual(stored.count, 1, "an edit must not create a second row")
         // "1000" with a 5 appended is "10005" minor units: $100.05.
         XCTAssertEqual(stored.first?.amount, Money(minorUnits: 10_005))
@@ -268,9 +271,9 @@ final class TransactionEditorViewModelTests: XCTestCase {
 
     // MARK: - Failure reporting
 
-    func testAFailingRepositoryIsReportedRatherThanSwallowed() throws {
+    func testAFailingRepositoryIsReportedRatherThanSwallowed() async throws {
         let failure = ServiceError.fetchFailed(operation: "test", underlying: TestFailure.expected)
-        let fixture = try makeFixture(categoryError: failure)
+        let fixture = try await makeFixture(categoryError: failure)
         let viewModel = fixture.viewModel
 
         viewModel.loadReferenceData()
@@ -284,30 +287,39 @@ final class TransactionEditorViewModelTests: XCTestCase {
 
     // MARK: - Fixture
 
-    /// Everything one test needs, kept together because the container has to stay
-    /// alive for its `mainContext` to remain usable.
+    /// Everything one test needs.
     private struct Fixture {
-        let container: ModelContainer
+        let database: any PowerSyncDatabaseProtocol
+        let household: UUID
         let transactionService: TransactionService
-        let transactionRepository: any TransactionRepository
         let accounts: FakeAccountRepository
         let categories: FakeCategoryRepository
         let viewModel: TransactionEditorViewModel
+
+        /// What the database now holds, newest first, read the way the app reads it.
+        func storedTransactions() async throws -> [TransactionSnapshot] {
+            try await database.getAll(
+                sql: LedgerQueries.transactionsSQL,
+                parameters: [household.ledgerText],
+                mapper: LedgerQueries.transaction
+            ).sorted { $0.date > $1.date }
+        }
     }
 
-    /// Builds an in-memory store holding two accounts and four categories, the
+    /// Builds an in-memory ledger holding two accounts and four categories, the
     /// matching repository doubles, and a view model wired to all of it.
     ///
-    /// The records are inserted as well as the snapshots because
+    /// The rows are inserted as well as the snapshots because
     /// `TransactionService` resolves `draft.accountID` / `draft.categoryID` against
-    /// the store and throws `notFound` for an id it cannot see — so a save test
+    /// the database and throws `notFound` for an id it cannot see, so a save test
     /// needs both halves to agree.
     private func makeFixture(
         existing: TransactionSnapshot? = nil,
         categoryError: Error? = nil
-    ) throws -> Fixture {
-        let container = try ModelContainerFactory.makeInMemoryContainer()
-        let context = container.mainContext
+    ) async throws -> Fixture {
+        let database = PowerSyncDatabase(schema: LedgerSchema.schema, dbFilename: ":memory:")
+        let household = UUID()
+        addTeardownBlock { try? await database.close() }
 
         let accountSnapshots = [
             SnapshotFixtures.makeAccount(id: accountID, name: "Everyday", kind: .cash, sortIndex: 0),
@@ -321,35 +333,36 @@ final class TransactionEditorViewModelTests: XCTestCase {
         ]
 
         for account in accountSnapshots {
-            context.insert(
-                AccountRecord(
-                    id: account.id,
-                    name: account.name,
-                    kindRaw: account.kind.rawValue,
-                    currencyCode: account.currencyCode
-                )
+            try await database.execute(
+                sql: """
+                    INSERT INTO accounts (id, household_id, name, kind, opening_balance_minor_units, currency_code,
+                                          symbol_name, color_hex, sort_index, is_archived)
+                    VALUES (?, ?, ?, ?, 0, ?, 'banknote.fill', '#0F5257', ?, 0)
+                    """,
+                parameters: [account.id.ledgerText, household.ledgerText, account.name, account.kind.rawValue,
+                             account.currencyCode, account.sortIndex]
             )
         }
         for category in categorySnapshots {
-            context.insert(
-                CategoryRecord(
-                    id: category.id,
-                    name: category.name,
-                    kindRaw: category.kind.rawValue,
-                    isArchived: category.isArchived
-                )
+            try await database.execute(
+                sql: """
+                    INSERT INTO categories (id, household_id, name, kind, symbol_name, color_hex, is_system,
+                                            sort_index, is_archived)
+                    VALUES (?, ?, ?, ?, 'cart.fill', '#1F6F78', 0, ?, ?)
+                    """,
+                parameters: [category.id.ledgerText, household.ledgerText, category.name, category.kind.rawValue,
+                             category.sortIndex, category.isArchived ? 1 : 0]
             )
         }
-        try context.save()
 
         let accounts = FakeAccountRepository(snapshots: accountSnapshots)
         let categories = FakeCategoryRepository(snapshots: categorySnapshots, error: categoryError)
-        let service = TransactionService(context: context)
+        let service = TransactionService(writer: LedgerWriter(database: database, householdID: household))
 
         return Fixture(
-            container: container,
+            database: database,
+            household: household,
             transactionService: service,
-            transactionRepository: SwiftDataTransactionRepository(context: context),
             accounts: accounts,
             categories: categories,
             viewModel: TransactionEditorViewModel(

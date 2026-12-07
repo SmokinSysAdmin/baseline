@@ -70,9 +70,9 @@ struct BudgetEditorView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        if viewModel.save() { dismiss() }
+                        Task { if await viewModel.save() { dismiss() } }
                     }
-                    .disabled(!viewModel.canSave)
+                    .disabled(!viewModel.canSave || viewModel.isSaving)
                 }
             }
             .sheet(isPresented: $isPresentingCategoryPicker) {
@@ -285,7 +285,6 @@ struct BudgetEditorView: View {
         environment: PreviewSupport.environment,
         month: MonthKey(year: 2025, month: 3)
     )
-    .modelContainer(PreviewSupport.container)
     .environment(PreviewSupport.environment)
     .preferredColorScheme(.dark)
 }

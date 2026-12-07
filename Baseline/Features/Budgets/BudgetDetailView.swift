@@ -1,4 +1,3 @@
-import SwiftData
 import SwiftUI
 
 /// One budget, month by month: a ring for the whole budget and a row per category
@@ -22,12 +21,6 @@ struct BudgetDetailView: View {
     @Environment(AppEnvironment.self) private var appEnvironment
     @Environment(\.dismiss) private var dismiss
 
-    @Query(sort: \BudgetRecord.createdAt, order: .reverse)
-    private var budgetRecords: [BudgetRecord]
-
-    @Query(sort: \TransactionRecord.date, order: .reverse)
-    private var transactionRecords: [TransactionRecord]
-
     @State private var viewModel: BudgetDetailViewModel
     @State private var isPresentingEditor = false
     @State private var isConfirmingDelete = false
@@ -40,11 +33,11 @@ struct BudgetDetailView: View {
     }
 
     private var budgetSnapshots: [BudgetSnapshot] {
-        BudgetMapper.snapshots(from: budgetRecords)
+        appEnvironment.ledger.budgets
     }
 
     private var transactionSnapshots: [TransactionSnapshot] {
-        TransactionMapper.snapshots(from: transactionRecords)
+        appEnvironment.ledger.transactions
     }
 
     var body: some View {
@@ -103,8 +96,10 @@ struct BudgetDetailView: View {
     }
 
     private func deleteBudget() {
-        if viewModel.delete(using: appEnvironment.budgetService) {
-            dismiss()
+        Task {
+            if await viewModel.delete(using: appEnvironment.budgetService) {
+                dismiss()
+            }
         }
     }
 
@@ -273,7 +268,6 @@ struct BudgetDetailView: View {
             month: MonthKey(year: 2025, month: 3)
         )
     }
-    .modelContainer(PreviewSupport.container)
     .environment(PreviewSupport.environment)
     .environment(PreviewSupport.router)
     .preferredColorScheme(.dark)

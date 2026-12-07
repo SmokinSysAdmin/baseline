@@ -71,6 +71,9 @@ final class AccountEditorViewModel {
     /// Text for an ``ErrorBanner``: a failed save.
     private(set) var errorMessage: String?
 
+    /// While a save is in flight, so a second tap cannot save twice.
+    private(set) var isSaving = false
+
     let intent: Intent
 
     private let accountService: AccountService
@@ -86,7 +89,7 @@ final class AccountEditorViewModel {
 
     /// - Parameters:
     ///   - existing: The account to edit, or `nil` to create one.
-    ///   - accountService: The only write path. Never a `ModelContext`.
+    ///   - accountService: The only write path.
     ///   - defaultCurrencyCode: What a new account starts in. Passed in — from
     ///     the accounts already on file — rather than hardcoded here, so the
     ///     second account a non-dollar user creates does not default to USD.
@@ -183,7 +186,11 @@ final class AccountEditorViewModel {
     /// A `Bool` rather than `throws` because there is exactly one thing the
     /// caller does with the answer — dismiss, or stay open — and the reason for a
     /// failure is already on ``errorMessage`` in words written for a person.
-    func save() -> Bool {
+    func save() async -> Bool {
+        guard !isSaving else { return false }
+        isSaving = true
+        defer { isSaving = false }
+
         let errors = validationErrors
         guard errors.isEmpty else {
             errorMessage = ServiceError.validationFailed(errors).message
@@ -193,9 +200,9 @@ final class AccountEditorViewModel {
         do {
             switch intent {
             case .create:
-                try accountService.create(draft)
+                try await accountService.create(draft)
             case .edit(let id):
-                try accountService.update(id, with: draft)
+                try await accountService.update(id, with: draft)
             }
             errorMessage = nil
             return true

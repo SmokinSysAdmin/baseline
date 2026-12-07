@@ -1,14 +1,13 @@
 import Foundation
 
 /// Recurring rules: editing them, and posting their due occurrences as
-/// transactions. The PowerSync counterpart of `RecurringRuleWriter` and
-/// `RecurringPostingService`, with the same rules.
+/// transactions.
 ///
 /// Posting is safe to run on every phone in the household at once: each
 /// occurrence's transaction id is derived from the household and the
 /// occurrence (``LedgerIDs/postedOccurrence(household:occurrenceKey:)``), so
 /// two phones posting the same bill offline upload the same row.
-struct LedgerRecurringService {
+struct RecurringService {
 
     static let defaultBackfillLimit = 24
 
@@ -109,7 +108,7 @@ struct LedgerRecurringService {
     func postDueOccurrences(
         asOf: Date,
         calendar: Calendar,
-        limit: Int = LedgerRecurringService.defaultBackfillLimit
+        limit: Int = RecurringService.defaultBackfillLimit
     ) async throws -> Int {
         guard limit > 0 else { return 0 }
         let scheduler = self.scheduler

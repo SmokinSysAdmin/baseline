@@ -1,20 +1,14 @@
 import Foundation
 import Observation
-import SwiftData
 
 /// The app's assembled dependencies: one object that owns every repository and
-/// service, built once from the resolved `ModelContainer`.
+/// service, built once per signed-in household from its ``LedgerContext``.
 ///
-/// ## Why a container object instead of `@Environment(\.modelContext)` everywhere
-/// A feature view *could* read the context from the environment and construct
-/// `TransactionService(context: context)` on the spot. Two things go wrong when
-/// it does. First, the construction is repeated in every view that writes
-/// anything, so the day a service gains a dependency (a clock, a logger, a
-/// different validator) every one of those call sites has to be found and
-/// updated. Second, a view that builds its own service is a view that cannot be
-/// handed a different one, which makes previews and tests depend on a real store
-/// instead of on whatever the scenario needs. Assembling once here means each
-/// view asks for the object it needs and never for the machinery behind it.
+/// ## Why a container object
+/// Each view asks for the object it needs and never for the machinery behind
+/// it. A view that built its own service would have to change every time a
+/// service gained a dependency, and could not be handed a different one in a
+/// preview or a test.
 ///
 /// ## Why the repositories are existentials and the services are concrete
 /// The repository protocols exist precisely so a screen can be driven by a
@@ -23,20 +17,25 @@ import SwiftData
 /// indirection with a single implementation on either side of it.
 ///
 /// ## Lifetime
-/// Exactly one instance per launch, created by ``BaselineApp`` and injected with
-/// `.environment(_:)`. It holds a `ModelContext` (the container's `mainContext`),
-/// which is why the whole type is `@MainActor`: every repository and service in
-/// the data layer is main-actor isolated for the same reason.
+/// One instance per open household, created by ``RootView`` when the session
+/// becomes ready and injected with `.environment(_:)`. It is `@MainActor`
+/// because the ledger store it reads from is.
 @Observable
 @MainActor
 final class AppEnvironment {
 
-    /// The context every service and repository below was built on.
-    ///
-    /// Exposed because the launch tasks in ``RootView`` need it directly —
-    /// `DataSeeder` takes a context rather than a repository. Feature code should
-    /// prefer the repositories and services to reaching for this.
-    let modelContext: ModelContext
+    /// The household's ledger, kept current by PowerSync. Screens read its
+    /// lists directly, which is what makes them update when another family
+    /// member changes something.
+    let ledger: LedgerStore
+
+    /// The open household: its database and id, for work that needs more than
+    /// the services, such as waiting for the first sync.
+    let ledgerContext: LedgerContext
+
+    /// The signed-in session, for signing out and inviting family members.
+    /// `nil` in previews.
+    let session: AppSession?
 
     /// The shared preference store. Reference-typed, so everything holding it
     /// sees everything else's writes.
@@ -78,7 +77,7 @@ final class AppEnvironment {
     let categoryService: CategoryService
     let transactionService: TransactionService
     let budgetService: BudgetService
-    let recurringPostingService: RecurringPostingService
+    let recurringService: RecurringService
 
     /// Mirror of ``SettingsStore/balancesHidden``.
     ///
@@ -127,39 +126,42 @@ final class AppEnvironment {
 
     private var appearanceMirror: AppAppearance
 
-    /// Assembles everything from one context.
+    /// Assembles everything for one household.
     ///
     /// - Parameters:
-    ///   - context: The resolved container's `mainContext`. Passing the context
-    ///     rather than the container keeps this type usable from a test or a
-    ///     preview that already has one.
+    ///   - ledger: The open household ledger.
+    ///   - session: The signed-in session; `nil` in previews.
     ///   - settings: The preference store. Production passes
     ///     `UserDefaultsSettingsStore`; previews and tests pass
     ///     `InMemorySettingsStore`.
     ///   - authenticator: The biometric seam. Must be the **same instance** the
     ///     app's ``AppLockController`` was built with; see the property's note.
     init(
-        context: ModelContext,
+        ledger: LedgerContext,
+        session: AppSession?,
         settings: any SettingsStore,
         authenticator: any BiometricAuthenticating
     ) {
-        self.modelContext = context
+        self.ledger = ledger.store
+        self.ledgerContext = ledger
+        self.session = session
         self.settings = settings
         self.authenticator = authenticator
         self.balancesHiddenMirror = settings.balancesHidden
         self.appearanceMirror = settings.appearance
 
-        self.accounts = SwiftDataAccountRepository(context: context)
-        self.categories = SwiftDataCategoryRepository(context: context)
-        self.transactions = SwiftDataTransactionRepository(context: context)
-        self.budgets = SwiftDataBudgetRepository(context: context)
-        self.recurringRules = SwiftDataRecurringRuleRepository(context: context)
+        self.accounts = StoreAccountRepository(store: ledger.store)
+        self.categories = StoreCategoryRepository(store: ledger.store)
+        self.transactions = StoreTransactionRepository(store: ledger.store)
+        self.budgets = StoreBudgetRepository(store: ledger.store)
+        self.recurringRules = StoreRecurringRuleRepository(store: ledger.store)
 
-        self.accountService = AccountService(context: context)
-        self.categoryService = CategoryService(context: context)
-        self.transactionService = TransactionService(context: context)
-        self.budgetService = BudgetService(context: context)
-        self.recurringPostingService = RecurringPostingService(context: context)
+        let writer = ledger.writer
+        self.accountService = AccountService(writer: writer)
+        self.categoryService = CategoryService(writer: writer)
+        self.transactionService = TransactionService(writer: writer)
+        self.budgetService = BudgetService(writer: writer)
+        self.recurringService = RecurringService(writer: writer)
     }
 
     /// The calendar date-dependent work should use.

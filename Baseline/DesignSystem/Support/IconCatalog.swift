@@ -165,7 +165,11 @@ enum IconCatalog {
         "tray",
         "magnifyingglass",
         "calendar",
-        "questionmark.circle"
+        "questionmark.circle",
+        "person.badge.plus",
+        "person.2.fill",
+        "rectangle.portrait.and.arrow.right",
+        "envelope.fill"
     ]
 
     // MARK: - Lookup

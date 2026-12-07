@@ -1,4 +1,3 @@
-import SwiftData
 import SwiftUI
 
 /// A previous/next stepper over a single month, with the month named between the
@@ -58,38 +57,27 @@ struct BudgetMonthStepper: View {
 /// The budgets tab: every budget that applies to the month on screen, each with a
 /// meter showing how much of its limit is gone.
 ///
-/// ## Rows come from `@Query`, progress from the domain layer
-/// Both queries are the simplest SwiftData offers — a sort on a stored primitive,
-/// no `#Predicate` (banned project-wide) — and both re-run whenever any service
-/// saves on the same `mainContext`, so an edited limit reaches this screen with no
-/// refresh call anywhere. Records are mapped to snapshots at the top of the file so
-/// nothing below holds a `@Model` object, and `BudgetProgressCalculator` does every
-/// piece of money arithmetic in the layer that has unit tests for it.
+/// ## Rows come from the ledger store, progress from the domain layer
+/// Both lists come from ``LedgerStore``, which PowerSync keeps current, so an
+/// edited limit reaches this screen with no refresh call anywhere.
+/// `BudgetProgressCalculator` does every piece of money arithmetic in the layer
+/// that has unit tests for it.
 ///
-/// The ledger query is the price of showing progress at all: spend against a limit
-/// is a fold over transactions, and the calculator needs them to compute one.
+/// The ledger is the price of showing progress at all: spend against a limit is
+/// a fold over transactions, and the calculator needs them to compute one.
 struct BudgetListView: View {
 
     @Environment(AppEnvironment.self) private var appEnvironment
-
-    /// Newest first, so a budget the user just created is at the top.
-    @Query(sort: \BudgetRecord.createdAt, order: .reverse)
-    private var budgetRecords: [BudgetRecord]
-
-    /// The whole ledger. Sorted newest-first only so the order is deterministic;
-    /// the calculator narrows it to the month itself.
-    @Query(sort: \TransactionRecord.date, order: .reverse)
-    private var transactionRecords: [TransactionRecord]
 
     @State private var viewModel = BudgetListViewModel()
     @State private var isPresentingEditor = false
 
     private var budgetSnapshots: [BudgetSnapshot] {
-        BudgetMapper.snapshots(from: budgetRecords)
+        appEnvironment.ledger.budgets
     }
 
     private var transactionSnapshots: [TransactionSnapshot] {
-        TransactionMapper.snapshots(from: transactionRecords)
+        appEnvironment.ledger.transactions
     }
 
     var body: some View {
@@ -204,12 +192,12 @@ struct BudgetListView: View {
         // action on its own.
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button("Switch off") {
-                viewModel.setActive(entry.id, isActive: false, using: appEnvironment.budgetService)
+                Task { await viewModel.setActive(entry.id, isActive: false, using: appEnvironment.budgetService) }
             }
             .tint(Palette.brand)
 
             Button("Delete", role: .destructive) {
-                viewModel.delete(entry.id, using: appEnvironment.budgetService)
+                Task { await viewModel.delete(entry.id, using: appEnvironment.budgetService) }
             }
         }
     }
@@ -272,7 +260,6 @@ struct BudgetListView: View {
 
 #Preview {
     NavigationStack { BudgetListView() }
-        .modelContainer(PreviewSupport.container)
         .environment(PreviewSupport.environment)
         .environment(PreviewSupport.router)
         .preferredColorScheme(.dark)

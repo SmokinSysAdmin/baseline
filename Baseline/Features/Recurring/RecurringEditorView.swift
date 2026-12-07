@@ -37,7 +37,7 @@ struct RecurringEditorView: View {
             initialValue: RecurringEditorViewModel(
                 existing: existing,
                 anchorDate: environment.calendar.normalizedDayStart(for: anchorDate),
-                writer: RecurringRuleWriter(context: environment.modelContext),
+                writer: environment.recurringService,
                 accounts: environment.accounts,
                 categories: environment.categories,
                 calendar: environment.calendar
@@ -69,9 +69,9 @@ struct RecurringEditorView: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
-                    if viewModel.save() { dismiss() }
+                    Task { if await viewModel.save() { dismiss() } }
                 }
-                .disabled(!viewModel.canSave)
+                .disabled(!viewModel.canSave || viewModel.isSaving)
             }
         }
         .sheet(isPresented: $isPresentingAccountPicker) {
@@ -376,7 +376,6 @@ struct RecurringEditorView: View {
     NavigationStack {
         RecurringEditorView(environment: PreviewSupport.environment)
     }
-    .modelContainer(PreviewSupport.container)
     .environment(PreviewSupport.environment)
     .preferredColorScheme(.dark)
 }

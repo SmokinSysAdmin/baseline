@@ -148,21 +148,21 @@ final class BudgetListViewModel {
     /// budget switched on", which is not the same as "it applies to the month on
     /// screen" — that one is `BudgetSnapshot.isActive(in:)`. Switching a budget off
     /// removes it from every month at once.
-    func setActive(_ id: UUID, isActive: Bool, using service: BudgetService) {
-        perform(fallback: "Couldn't change that budget. Please try again.") {
-            try service.setActive(id, isActive: isActive)
+    func setActive(_ id: UUID, isActive: Bool, using service: BudgetService) async {
+        await perform(fallback: "Couldn't change that budget. Please try again.") {
+            try await service.setActive(id, isActive: isActive)
         }
     }
 
-    /// Deletes a budget and, by the schema's cascade rule, its limits.
+    /// Deletes a budget and its limits.
     ///
     /// No confirmation is demanded here because nothing about a person's spending
     /// is destroyed: a budget is a plan laid over the ledger, and every transaction
     /// it was measuring survives it untouched. The list offers this behind a
     /// non-full swipe so it cannot be triggered by a flick.
-    func delete(_ id: UUID, using service: BudgetService) {
-        perform(fallback: "Couldn't delete that budget. Please try again.") {
-            try service.delete(id)
+    func delete(_ id: UUID, using service: BudgetService) async {
+        await perform(fallback: "Couldn't delete that budget. Please try again.") {
+            try await service.delete(id)
         }
     }
 
@@ -172,9 +172,9 @@ final class BudgetListViewModel {
 
     /// Runs a write and routes its failure to the banner, clearing the banner on
     /// success so a fixed problem stops being reported.
-    private func perform(fallback: String, _ work: () throws -> Void) {
+    private func perform(fallback: String, _ work: () async throws -> Void) async {
         do {
-            try work()
+            try await work()
             errorMessage = nil
         } catch {
             if let serviceError = error as? ServiceError {
