@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Show Python version
         run: python3 --version
@@ -58,7 +58,7 @@ jobs:
       XCODE_SCHEME: Baseline
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       # Pin the toolchain explicitly. The image default can move under us
       # between runner releases, and this project needs Xcode 16+ to even
@@ -264,7 +264,7 @@ jobs:
 
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: TestResults-${{ github.run_number }}
           path: TestResults.xcresult.tar.gz

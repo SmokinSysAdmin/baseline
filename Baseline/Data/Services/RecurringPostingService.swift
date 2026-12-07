@@ -43,7 +43,7 @@ struct RecurringPostingService {
     /// stall the launch and bury the user's recent spending under history they
     /// did not ask for, so the pass posts the *earliest* outstanding ones up to
     /// this cap and leaves the rest for subsequent passes.
-    static let defaultBackfillLimit = 24
+    nonisolated static let defaultBackfillLimit = 24
 
     private let context: ModelContext
     private let scheduler: RecurrenceScheduler

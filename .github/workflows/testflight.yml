@@ -92,7 +92,7 @@ jobs:
       BUILD_NUMBER: ${{ github.run_number }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       # The `secrets` context cannot be used in a job-level `if:`, so the guard
       # is a first step that maps secrets into env and publishes a flag. Every
@@ -340,7 +340,7 @@ jobs:
       # where there is anything to inspect.
       - name: Upload .ipa artifact
         if: failure() && steps.preflight.outputs.ready == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: Baseline-ipa-${{ github.run_number }}
           # Literal path, not ${{ env.EXPORT_DIR }}: if the archive step failed,

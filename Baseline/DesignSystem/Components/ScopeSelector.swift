@@ -40,10 +40,7 @@ struct ScopeSelector: View {
 
     private func segment(title: String, index: Int) -> some View {
         let isSelected = index == selectedIndex
-        var traits: AccessibilityTraits = [.isButton]
-        if isSelected {
-            traits.insert(.isSelected)
-        }
+        let traits: AccessibilityTraits = isSelected ? [.isButton, .isSelected] : [.isButton]
 
         return Button {
             selectedIndex = index

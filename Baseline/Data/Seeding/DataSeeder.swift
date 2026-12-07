@@ -65,7 +65,7 @@ struct DataSeeder {
     /// Reverse-DNS-ish and explicit, because `UserDefaults.standard` is a shared
     /// namespace and a bare `"seedVersion"` is exactly the sort of key that
     /// collides with a dependency.
-    static let seedVersionKey = "baseline.data.seedVersion"
+    nonisolated static let seedVersionKey = "baseline.data.seedVersion"
 
     /// The seed version this build ships.
     ///
