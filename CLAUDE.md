@@ -203,3 +203,13 @@ Unchanged: get the first macOS CI run green. After that, the deferred review fin
 - altool warns that from April 2027 uploads need the iOS 27 SDK (Xcode 27) — bump the runner image before then.
 - README still describes the bundle ID as a placeholder (not edited without owner permission).
 - The manual QA checklist in the 2026-09-16 entry has not been run yet.
+
+---
+
+## Manual QA results — 2026-12-07 (build 6, owner's iPhone)
+
+1. Pass: with the lock on, background → foreground closes the open editor and shows the lock screen. (With the lock off the editor stays open, as designed.)
+2. **Confirmed gap:** with a sheet open (e.g. new transaction), the app-switcher card shows what was typed. Tabs themselves are covered. This is the known window-level privacy-cover gap.
+3. Pass: the theme change repaints every tab immediately.
+4. Pass: Face ID lock works.
+5. Pass: net worth includes unassigned money.
