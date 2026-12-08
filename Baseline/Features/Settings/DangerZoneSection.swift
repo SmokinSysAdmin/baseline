@@ -20,6 +20,9 @@ struct DangerZoneSection: View {
         return household.createdBy == session.currentUserID
     }
 
+    // Each sheet hangs off the button that opens it. In a List, a modifier on
+    // the Section is copied onto every row, so a sheet attached there was
+    // presented once per row and the duplicates dismissed each other.
     var body: some View {
         SwiftUI.Section {
             if let errorMessage {
@@ -32,6 +35,17 @@ struct DangerZoneSection: View {
                     row(title: "Erase household data", detail: "Remove every entry, account, category and budget for everyone, and start setup again.")
                 }
                 .settingsRowChrome()
+                .sheet(isPresented: $isErasing) {
+                    TypedConfirmationSheet(
+                        title: "Erase household data",
+                        explanation: "This deletes every entry, account, category, budget and recurring item in \u{201C}\(appEnvironment.ledger.household?.name ?? "this household")\u{201D} for every family member. Members stay in the household. This can't be undone.",
+                        prompt: "Type the household's name to confirm",
+                        expected: appEnvironment.ledger.household?.name ?? "",
+                        actionTitle: "Erase everything"
+                    ) {
+                        try await appEnvironment.session?.eraseHousehold(confirmingName: $0)
+                    }
+                }
             }
 
             Button { isDeleting = true } label: {
@@ -39,31 +53,20 @@ struct DangerZoneSection: View {
             }
             .disabled(appEnvironment.session == nil)
             .settingsRowChrome()
+            .sheet(isPresented: $isDeleting) {
+                TypedConfirmationSheet(
+                    title: "Delete my account",
+                    explanation: "This permanently deletes your login and every household you created, including everything recorded in them for every member. Households you only joined keep their data. This can't be undone.",
+                    prompt: "Type DELETE to confirm",
+                    expected: "DELETE",
+                    actionTitle: "Delete my account"
+                ) { _ in
+                    try await appEnvironment.session?.deleteAccount()
+                }
+            }
         } header: {
             SectionHeader(title: "Danger zone")
                 .settingsHeaderChrome()
-        }
-        .sheet(isPresented: $isErasing) {
-            TypedConfirmationSheet(
-                title: "Erase household data",
-                explanation: "This deletes every entry, account, category, budget and recurring item in \u{201C}\(appEnvironment.ledger.household?.name ?? "this household")\u{201D} for every family member. Members stay in the household. This can't be undone.",
-                prompt: "Type the household's name to confirm",
-                expected: appEnvironment.ledger.household?.name ?? "",
-                actionTitle: "Erase everything"
-            ) {
-                try await appEnvironment.session?.eraseHousehold(confirmingName: $0)
-            }
-        }
-        .sheet(isPresented: $isDeleting) {
-            TypedConfirmationSheet(
-                title: "Delete my account",
-                explanation: "This permanently deletes your login and every household you created, including everything recorded in them for every member. Households you only joined keep their data. This can't be undone.",
-                prompt: "Type DELETE to confirm",
-                expected: "DELETE",
-                actionTitle: "Delete my account"
-            ) { _ in
-                try await appEnvironment.session?.deleteAccount()
-            }
         }
     }
 

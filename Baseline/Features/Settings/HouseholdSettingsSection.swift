@@ -20,6 +20,8 @@ struct HouseholdSettingsSection: View {
     @State private var unsyncedChanges = 0
     @State private var isShowingTutorial = false
 
+    // Each alert, dialog and cover hangs off the button that raises it: in a
+    // List, a modifier on the Section is copied onto every row.
     var body: some View {
         SwiftUI.Section {
             if let errorMessage {
@@ -35,6 +37,15 @@ struct HouseholdSettingsSection: View {
             .tourTarget(.inviteRow)
             .disabled(isCreatingInvite || appEnvironment.session == nil)
             .settingsRowChrome()
+            .alert(
+                "Invite code",
+                isPresented: Binding(get: { inviteCode != nil }, set: { if !$0 { inviteCode = nil } }),
+                presenting: inviteCode
+            ) { _ in
+                Button("Done", role: .cancel) {}
+            } message: { code in
+                Text("Ask them to install Baseline, sign in, choose \u{201C}Join a household\u{201D} and enter:\n\n\(code)\n\nIt works once and expires in 7 days.")
+            }
 
             Button {
                 Task {
@@ -46,6 +57,22 @@ struct HouseholdSettingsSection: View {
             }
             .disabled(appEnvironment.session == nil)
             .settingsRowChrome()
+            .confirmationDialog(
+                "Sign out of Baseline?",
+                isPresented: $isConfirmingSignOut,
+                titleVisibility: .visible
+            ) {
+                Button("Sign out", role: .destructive) {
+                    Task { await appEnvironment.session?.signOut() }
+                }
+                Button("Stay signed in", role: .cancel) {}
+            } message: {
+                if unsyncedChanges > 0 {
+                    Text("\(unsyncedChanges) change\(unsyncedChanges == 1 ? " hasn't" : "s haven't") reached your household yet and will be lost. Connect to the internet and wait a moment first to keep \(unsyncedChanges == 1 ? "it" : "them").")
+                } else {
+                    Text("Everything on this phone has synced. Your household's ledger stays safe on the server.")
+                }
+            }
 
             Button {
                 isShowingTutorial = true
@@ -53,6 +80,9 @@ struct HouseholdSettingsSection: View {
                 row(title: "Show the tutorial", symbol: "info.circle.fill")
             }
             .settingsRowChrome()
+            .fullScreenCover(isPresented: $isShowingTutorial) {
+                TutorialView { isShowingTutorial = false }
+            }
 
             Button {
                 tour?.start()
@@ -67,34 +97,6 @@ struct HouseholdSettingsSection: View {
         } header: {
             SectionHeader(title: appEnvironment.ledger.household?.name ?? "Household")
                 .settingsHeaderChrome()
-        }
-        .alert(
-            "Invite code",
-            isPresented: Binding(get: { inviteCode != nil }, set: { if !$0 { inviteCode = nil } }),
-            presenting: inviteCode
-        ) { _ in
-            Button("Done", role: .cancel) {}
-        } message: { code in
-            Text("Ask them to install Baseline, sign in, choose \u{201C}Join a household\u{201D} and enter:\n\n\(code)\n\nIt works once and expires in 7 days.")
-        }
-        .fullScreenCover(isPresented: $isShowingTutorial) {
-            TutorialView { isShowingTutorial = false }
-        }
-        .confirmationDialog(
-            "Sign out of Baseline?",
-            isPresented: $isConfirmingSignOut,
-            titleVisibility: .visible
-        ) {
-            Button("Sign out", role: .destructive) {
-                Task { await appEnvironment.session?.signOut() }
-            }
-            Button("Stay signed in", role: .cancel) {}
-        } message: {
-            if unsyncedChanges > 0 {
-                Text("\(unsyncedChanges) change\(unsyncedChanges == 1 ? " hasn't" : "s haven't") reached your household yet and will be lost. Connect to the internet and wait a moment first to keep \(unsyncedChanges == 1 ? "it" : "them").")
-            } else {
-                Text("Everything on this phone has synced. Your household's ledger stays safe on the server.")
-            }
         }
     }
 
