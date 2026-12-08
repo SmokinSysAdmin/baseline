@@ -8,6 +8,7 @@ import { UNASSIGNED_ACCOUNT_NAME } from '../../domain/types'
 import { SymbolBadge } from '../../lib/icons'
 import { formatDate, formatDay } from '../../lib/format'
 import { TransactionRow } from '../ledger/TransactionRow'
+import { NewEntryButton } from '../ledger/NewEntryButton'
 
 export function HomePage() {
   const { ledger } = useHousehold()
@@ -31,7 +32,7 @@ export function HomePage() {
 
   return (
     <>
-      <PageHeader title="Home" />
+      <PageHeader title="Home" actions={<NewEntryButton />} />
       <div className="grid two">
         <div className="card hero">
           <span className="muted small">Net worth</span>

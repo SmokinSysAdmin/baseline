@@ -1,8 +1,11 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useHouseholds } from '../data/households'
 import { useLedger, useRefreshLedger } from '../data/ledger'
 import { signOut } from '../auth/AuthProvider'
 import { HouseholdContext } from './HouseholdContext'
+import { HouseholdChooser } from '../features/household/HouseholdChooser'
+import { SetupWizard } from '../features/household/SetupWizard'
+import { postDue } from '../data/mutations'
 
 const CHOICE_KEY = 'baseline.household'
 
@@ -20,14 +23,7 @@ export function HouseholdGate({ userID, email, children }: { userID: string; ema
 
   const list = households.data
   const household = list.find((h) => h.id === choice) ?? list[0]
-  if (!household) {
-    return (
-      <Problem
-        text="You're not in a household yet. Open Baseline on your iPhone to create one, or to join one with an invite code."
-        retry={() => households.refetch()}
-      />
-    )
-  }
+  if (!household) return <HouseholdChooser />
 
   const choose = (id: string) => {
     try { localStorage.setItem(CHOICE_KEY, id) } catch { /* this visit only */ }
@@ -35,7 +31,8 @@ export function HouseholdGate({ userID, email, children }: { userID: string; ema
   }
 
   return (
-    <LedgerLoader userID={userID} email={email} household={household} households={list} choose={choose}>
+    // Keyed so switching household starts fresh, including posting its bills.
+    <LedgerLoader key={household.id} userID={userID} email={email} household={household} households={list} choose={choose}>
       {children}
     </LedgerLoader>
   )
@@ -50,16 +47,41 @@ function LedgerLoader(props: {
 }) {
   const ledger = useLedger(props.household.id)
   const refresh = useRefreshLedger(props.household.id)
+  const postAttempts = useRef(0)
+  const isSetUp = (ledger.data?.accounts.length ?? 0) > 0
+
+  // Post recurring items that have fallen due, once per visit, as the phones
+  // do when the app opens. A phone posting the same bill writes the same row.
+  // A failed attempt is retried with the next refresh, a few times at most.
+  useEffect(() => {
+    if (!ledger.data || !isSetUp || postAttempts.current < 0 || postAttempts.current >= 3) return
+    postAttempts.current += 1
+    postDue(props.household.id, ledger.data)
+      .then((count) => {
+        postAttempts.current = -1
+        return count > 0 ? refresh() : undefined
+      })
+      .catch(() => undefined)
+  }, [ledger.data, isSetUp, props.household.id, refresh])
 
   if (ledger.isPending) return <Splash text="Loading your ledger…" />
   if (ledger.isError) return <Problem text="Couldn't load your ledger. Check your connection." retry={() => ledger.refetch()} />
 
+  const state = {
+    userID: props.userID, email: props.email, household: props.household, households: props.households,
+    chooseHousehold: props.choose, ledger: ledger.data, refresh,
+  }
+
+  if (!isSetUp) {
+    const isOwner = props.household.createdBy === props.userID
+    return isOwner
+      ? <HouseholdContext.Provider value={state}><SetupWizard /></HouseholdContext.Provider>
+      : <Problem text={`${props.household.name} isn't set up yet. Once the person who created it finishes setup, its ledger appears here.`} retry={() => ledger.refetch()} />
+  }
+
   return (
     <HouseholdContext.Provider
-      value={{
-        userID: props.userID, email: props.email, household: props.household, households: props.households,
-        chooseHousehold: props.choose, ledger: ledger.data, refresh,
-      }}
+      value={state}
     >
       {props.children}
     </HouseholdContext.Provider>

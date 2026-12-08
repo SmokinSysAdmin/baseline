@@ -15,6 +15,7 @@ export interface CategoryRow {
 export interface TransactionRow {
   id: string; amount_minor_units: number; kind: string; date: string; note: string; payee: string
   currency_code: string; origin_rule_id: string | null; account_id: string | null; category_id: string | null
+  occurrence_key: string
 }
 export interface RuleRow {
   id: string; name: string; amount_minor_units: number; kind: string; cadence: string; anchor_date: string
@@ -31,7 +32,7 @@ export interface LimitRow {
 
 export const ACCOUNT_COLUMNS = 'id,name,kind,opening_balance_minor_units,currency_code,symbol_name,color_hex,sort_index,is_archived'
 export const CATEGORY_COLUMNS = 'id,name,kind,symbol_name,color_hex,is_system,sort_index,is_archived'
-export const TRANSACTION_COLUMNS = 'id,amount_minor_units,kind,date,note,payee,currency_code,origin_rule_id,account_id,category_id'
+export const TRANSACTION_COLUMNS = 'id,amount_minor_units,kind,date,note,payee,currency_code,origin_rule_id,account_id,category_id,occurrence_key'
 export const RULE_COLUMNS = 'id,name,amount_minor_units,kind,cadence,anchor_date,occurrence_index,next_due_date,end_date,is_active,auto_post,note,account_id,category_id'
 export const BUDGET_COLUMNS = 'id,name,start_year,start_month,end_year,end_month,repeats_monthly,total_limit_minor_units,color_hex,is_active,created_at'
 export const LIMIT_COLUMNS = 'id,budget_id,category_id,limit_minor_units,sort_index'

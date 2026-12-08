@@ -1,18 +1,36 @@
-import { Link, useParams } from 'react-router'
+import { useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
 import { useHousehold } from '../../app/HouseholdContext'
 import { Amount, EmptyState, PageHeader } from '../../components/ui'
+import { ConfirmDialog } from '../../components/ConfirmDialog'
+import { useAction } from '../../components/forms'
+import { deleteTransaction } from '../../data/mutations'
 import { SymbolBadge } from '../../lib/icons'
+import { EntryEditor } from './EntryEditor'
 
 export function TransactionDetailPage() {
   const { id } = useParams()
-  const { ledger } = useHousehold()
+  const navigate = useNavigate()
+  const { household, ledger } = useHousehold()
+  const [editing, setEditing] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const remove = useAction()
   const t = ledger.transactions.find((x) => x.id === id)
   if (!t) return <EmptyState title="Entry not found" text="It may have been deleted on another device." />
   const rule = t.originRuleID ? ledger.rules.find((r) => r.id === t.originRuleID) : undefined
 
   return (
     <>
-      <PageHeader title={t.payee || t.categoryName} actions={<Link to="/ledger" className="btn quiet">Back</Link>} />
+      <PageHeader
+        title={t.payee || t.categoryName}
+        actions={
+          <>
+            <Link to="/ledger" className="btn quiet">Back</Link>
+            <button className="btn quiet" onClick={() => setEditing(true)}>Edit</button>
+            <button className="btn danger" onClick={() => setConfirming(true)}>Delete</button>
+          </>
+        }
+      />
       <div className="card detail">
         <div className="row gap">
           <SymbolBadge symbol={t.categorySymbolName} color={t.categoryColorHex} size={44} />
@@ -28,6 +46,18 @@ export function TransactionDetailPage() {
           {rule && <><dt>Recurring</dt><dd>{rule.name}</dd></>}
         </dl>
       </div>
+      {editing && <EntryEditor existing={t} onClose={() => setEditing(false)} />}
+      {confirming && (
+        <ConfirmDialog
+          title="Delete this entry?"
+          message="It's removed for everyone in the household. This can't be undone."
+          actionLabel="Delete entry"
+          busy={remove.busy}
+          error={remove.error}
+          onClose={() => setConfirming(false)}
+          onConfirm={() => remove.run(() => deleteTransaction(household.id, t.id), () => navigate('/ledger', { replace: true }))}
+        />
+      )}
     </>
   )
 }

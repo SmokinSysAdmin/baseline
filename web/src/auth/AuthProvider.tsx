@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
+import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 
 interface AuthState {
@@ -11,15 +12,21 @@ const AuthContext = createContext<AuthState>({ session: null, loading: true })
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ session: null, loading: true })
+  const queryClient = useQueryClient()
 
   useEffect(() => {
     // Also fires once at start with the stored session, or after the
     // provider redirects back with a sign-in code.
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') {
+        // Nothing of the last person's ledger stays in this tab.
+        queryClient.clear()
+        try { localStorage.removeItem('baseline.household') } catch { /* nothing stored */ }
+      }
       setState({ session, loading: false })
     })
     return () => data.subscription.unsubscribe()
-  }, [])
+  }, [queryClient])
 
   return <AuthContext.Provider value={state}>{children}</AuthContext.Provider>
 }

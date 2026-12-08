@@ -6,10 +6,28 @@
 // cascades their memberships in households they only joined.
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+// The website calls this from the browser, which needs CORS. Only the
+// site's own origins are allowed; the iPhone app sends no Origin at all.
+const ALLOWED_ORIGINS = new Set([
+  "https://baseline.unsecureconnection.com",
+  "http://localhost:5173",
+]);
+
+const corsFor = (origin: string | null): Record<string, string> =>
+  origin && ALLOWED_ORIGINS.has(origin)
+    ? {
+      "Access-Control-Allow-Origin": origin,
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+      "Vary": "Origin",
+    }
+    : { "Vary": "Origin" };
 
 Deno.serve(async (request) => {
+  const cors = corsFor(request.headers.get("Origin"));
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   if (request.method !== "POST") return json({ error: "Use POST." }, 405);
 
   const token = (request.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");

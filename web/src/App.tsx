@@ -9,6 +9,9 @@ import { TransactionDetailPage } from './features/ledger/TransactionDetailPage'
 import { BudgetsPage } from './features/budgets/BudgetsPage'
 import { InsightsPage } from './features/insights/InsightsPage'
 import { SettingsPage } from './features/settings/SettingsPage'
+import { AccountsPage } from './features/accounts/AccountsPage'
+import { CategoriesPage } from './features/categories/CategoriesPage'
+import { RecurringPage } from './features/recurring/RecurringPage'
 
 function Routed() {
   const { session, loading } = useAuth()
@@ -25,6 +28,9 @@ function Routed() {
           <Route path="budgets" element={<BudgetsPage />} />
           <Route path="insights" element={<InsightsPage />} />
           <Route path="settings" element={<SettingsPage />} />
+          <Route path="settings/accounts" element={<AccountsPage />} />
+          <Route path="settings/categories" element={<CategoriesPage />} />
+          <Route path="settings/recurring" element={<RecurringPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

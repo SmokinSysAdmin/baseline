@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import type { Account, Budget, Category, RecurringRule, Transaction } from '../domain/types'
@@ -17,6 +18,8 @@ export interface Ledger {
   transactions: Transaction[]
   rules: RecurringRule[]
   budgets: Budget[]
+  /** Occurrence keys of recurring postings already in the ledger. */
+  postedKeys: Set<string>
 }
 
 const PAGE = 1000
@@ -57,7 +60,8 @@ export async function fetchLedger(householdID: string): Promise<Ledger> {
     .map((r) => toTransaction(r, accountMap, categoryMap))
     .sort((a, b) => b.date.getTime() - a.date.getTime() || (a.id.toUpperCase() < b.id.toUpperCase() ? 1 : -1))
   const rules = ruleRows.map(toRule).sort((a, b) => a.nextDueDate.getTime() - b.nextDueDate.getTime())
-  return { accounts, categories, transactions, rules, budgets: toBudgets(budgetRows, limitRows, categoryMap) }
+  const postedKeys = new Set(transactionRows.map((r) => r.occurrence_key).filter(Boolean))
+  return { accounts, categories, transactions, rules, budgets: toBudgets(budgetRows, limitRows, categoryMap), postedKeys }
 }
 
 export const ledgerKey = (householdID: string) => ['ledger', householdID] as const
@@ -77,5 +81,5 @@ export function useLedger(householdID: string) {
 
 export function useRefreshLedger(householdID: string) {
   const client = useQueryClient()
-  return () => client.invalidateQueries({ queryKey: ledgerKey(householdID) })
+  return useCallback(() => client.invalidateQueries({ queryKey: ledgerKey(householdID) }), [client, householdID])
 }

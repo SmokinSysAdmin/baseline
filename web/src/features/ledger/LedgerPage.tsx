@@ -5,6 +5,7 @@ import { applyFilter, emptyCriteria, groupByDay, type FilterCriteria } from '../
 import type { TransactionKind } from '../../domain/types'
 import { formatDay } from '../../lib/format'
 import { TransactionRow } from './TransactionRow'
+import { NewEntryButton } from './NewEntryButton'
 
 export function LedgerPage() {
   const { ledger } = useHousehold()
@@ -19,7 +20,7 @@ export function LedgerPage() {
 
   return (
     <>
-      <PageHeader title="Ledger" />
+      <PageHeader title="Ledger" actions={<NewEntryButton />} />
       <div className="filters">
         <input
           type="search" placeholder="Search payee or note" aria-label="Search payee or note"
