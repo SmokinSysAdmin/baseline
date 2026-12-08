@@ -33,7 +33,6 @@ struct TransactionListView: View {
             Palette.canvas.ignoresSafeArea()
             content
             addButton
-                .tourTarget(.newEntryButton)
         }
         .navigationTitle("Ledger")
         .searchable(text: $viewModel.criteria.searchText, prompt: "Search payee or note")
@@ -207,6 +206,8 @@ struct TransactionListView: View {
             .clipShape(Capsule())
         }
         .buttonStyle(.plain)
+        // Measured before the padding, so the tour highlights the pill itself.
+        .tourTarget(.newEntryButton)
         .padding(.trailing, Spacing.screenMargin)
         .padding(.bottom, Spacing.xl)
         .accessibilityLabel("Add an entry")

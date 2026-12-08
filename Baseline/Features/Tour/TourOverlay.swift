@@ -103,10 +103,11 @@ private struct TourOverlay: View {
     private func dimming(in size: CGSize) -> some View {
         let shade = Color.black.opacity(0.62)
         if let hole = cutout {
+            let radius = cornerRadius(for: hole)
             ZStack(alignment: .topLeading) {
                 Path { path in
                     path.addRect(CGRect(origin: .zero, size: size))
-                    path.addRoundedRect(in: hole, cornerSize: CGSize(width: 14, height: 14))
+                    path.addRoundedRect(in: hole, cornerSize: CGSize(width: radius, height: radius))
                 }
                 .fill(shade, style: FillStyle(eoFill: true))
                 .allowsHitTesting(false)
@@ -119,7 +120,7 @@ private struct TourOverlay: View {
                     blocker(hole)
                 }
 
-                RoundedRectangle(cornerRadius: 14)
+                RoundedRectangle(cornerRadius: radius)
                     .stroke(Palette.accent, lineWidth: 2)
                     .frame(width: hole.width, height: hole.height)
                     .offset(x: hole.minX, y: hole.minY)
@@ -128,6 +129,11 @@ private struct TourOverlay: View {
         } else {
             shade.contentShape(Rectangle())
         }
+    }
+
+    /// The New entry button is a pill, so its highlight is too.
+    private func cornerRadius(for hole: CGRect) -> CGFloat {
+        step.target == .newEntryButton ? hole.height / 2 : 14
     }
 
     private func blocker(_ rect: CGRect) -> some View {
