@@ -237,6 +237,19 @@ final class BudgetDetailViewModel {
         }
     }
 
+    /// Pauses this budget, which takes it out of every month until it is
+    /// resumed from the budgets list. The caller dismisses on `true`.
+    func pause(using service: BudgetService) async -> Bool {
+        do {
+            try await service.setActive(budgetID, isActive: false)
+            errorMessage = nil
+            return true
+        } catch {
+            errorMessage = (error as? ServiceError)?.message ?? "Couldn't pause that budget. Please try again."
+            return false
+        }
+    }
+
     func dismissError() { errorMessage = nil }
 
     // MARK: - Private

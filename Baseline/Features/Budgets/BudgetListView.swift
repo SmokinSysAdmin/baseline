@@ -169,6 +169,18 @@ struct BudgetListView: View {
                         .listRowSeparator(.hidden)
                 }
             }
+
+            if !viewModel.pausedBudgets.isEmpty {
+                SwiftUI.Section {
+                    ForEach(viewModel.pausedBudgets) { budget in
+                        pausedRow(for: budget)
+                    }
+                } header: {
+                    Text("Paused")
+                        .font(Typography.label)
+                        .foregroundStyle(Palette.textSecondary)
+                }
+            }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -191,13 +203,45 @@ struct BudgetListView: View {
         // `allowsFullSwipe: false` so a fast swipe can never reach the destructive
         // action on its own.
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button("Switch off") {
+            Button("Pause") {
                 Task { await viewModel.setActive(entry.id, isActive: false, using: appEnvironment.budgetService) }
             }
             .tint(Palette.brand)
 
             Button("Delete", role: .destructive) {
                 Task { await viewModel.delete(entry.id, using: appEnvironment.budgetService) }
+            }
+        }
+    }
+
+    /// A paused budget: its name, what pausing means, and the way back.
+    private func pausedRow(for budget: BudgetSnapshot) -> some View {
+        SurfaceCard {
+            HStack(spacing: Spacing.m) {
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    Text(budget.name)
+                        .font(Typography.titleM)
+                        .foregroundStyle(Palette.textPrimary)
+                    Text("Paused. It counts nothing until you resume it.")
+                        .font(Typography.caption)
+                        .foregroundStyle(Palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button("Resume") {
+                    Task { await viewModel.setActive(budget.id, isActive: true, using: appEnvironment.budgetService) }
+                }
+                .buttonStyle(QuietButtonStyle(prominence: .tinted))
+                .accessibilityLabel("Resume \(budget.name)")
+            }
+        }
+        .listRowInsets(rowInsets)
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button("Delete", role: .destructive) {
+                Task { await viewModel.delete(budget.id, using: appEnvironment.budgetService) }
             }
         }
     }
@@ -226,7 +270,7 @@ struct BudgetListView: View {
                     .font(Typography.titleM)
                     .foregroundStyle(Palette.textPrimary)
 
-                Text("You have \(viewModel.budgets.count == 1 ? "one budget" : "\(viewModel.budgets.count) budgets") on file, and none of them covers this month. Step back or forward to find them, or create one that starts here.")
+                Text("You have \(viewModel.runningBudgets.count == 1 ? "one budget" : "\(viewModel.runningBudgets.count) budgets") switched on, and none of them covers this month. Step back or forward to find them, or create one that starts here.")
                     .font(Typography.body)
                     .foregroundStyle(Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

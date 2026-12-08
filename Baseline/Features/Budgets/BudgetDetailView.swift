@@ -50,6 +50,7 @@ struct BudgetDetailView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu("Manage") {
                     Button("Edit budget") { isPresentingEditor = true }
+                    Button("Pause budget") { pauseBudget() }
                     Button("Delete budget", role: .destructive) { isConfirmingDelete = true }
                 }
                 .font(Typography.label)
@@ -98,6 +99,16 @@ struct BudgetDetailView: View {
     private func deleteBudget() {
         Task {
             if await viewModel.delete(using: appEnvironment.budgetService) {
+                dismiss()
+            }
+        }
+    }
+
+    /// A paused budget applies to no month, so this screen would be empty: go
+    /// back to the list, where it waits under Paused with a Resume button.
+    private func pauseBudget() {
+        Task {
+            if await viewModel.pause(using: appEnvironment.budgetService) {
                 dismiss()
             }
         }

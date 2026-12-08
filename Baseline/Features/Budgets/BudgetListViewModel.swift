@@ -95,15 +95,27 @@ final class BudgetListViewModel {
     /// `true` when the user has never created a budget — the first-run state.
     var hasNoBudgets: Bool { budgets.isEmpty }
 
-    /// `true` when budgets exist but none of them covers the month on screen. A
-    /// different message from ``hasNoBudgets``: the answer is to step the month,
-    /// not to create anything.
-    var hasNoneThisMonth: Bool { !budgets.isEmpty && entries.isEmpty }
+    /// `true` when budgets are switched on but none of them covers the month on
+    /// screen. A different message from ``hasNoBudgets``: the answer is to step
+    /// the month, not to create anything. Paused budgets don't count: they are
+    /// listed on their own, with a way to resume them.
+    var hasNoneThisMonth: Bool { !runningBudgets.isEmpty && entries.isEmpty }
 
-    /// Budgets that exist but do not apply to this month, so the screen can say so
-    /// instead of leaving the user wondering where one went.
+    /// Budgets that are switched on, whatever months they cover.
+    var runningBudgets: [BudgetSnapshot] {
+        budgets.filter(\.isActive)
+    }
+
+    /// Budgets that are switched on but do not apply to this month, so the screen
+    /// can say so instead of leaving the user wondering where one went.
     var dormantBudgets: [BudgetSnapshot] {
-        budgets.filter { !$0.isActive(in: month) }
+        runningBudgets.filter { !$0.isActive(in: month) }
+    }
+
+    /// Budgets the user has paused, by name. They apply to no month until resumed.
+    var pausedBudgets: [BudgetSnapshot] {
+        budgets.filter { !$0.isActive }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     /// The currency every figure on this screen is printed in.
@@ -142,11 +154,11 @@ final class BudgetListViewModel {
 
     // MARK: - Actions
 
-    /// Switches a budget on or off without deleting it.
+    /// Pauses or resumes a budget without deleting it.
     ///
     /// Note which question this answers: `isActive` means "the user has this
     /// budget switched on", which is not the same as "it applies to the month on
-    /// screen" — that one is `BudgetSnapshot.isActive(in:)`. Switching a budget off
+    /// screen" — that one is `BudgetSnapshot.isActive(in:)`. Pausing a budget
     /// removes it from every month at once.
     func setActive(_ id: UUID, isActive: Bool, using service: BudgetService) async {
         await perform(fallback: "Couldn't change that budget. Please try again.") {
