@@ -347,3 +347,5 @@ This work is on branch **`phase2-sync`**, draft PR #1. `main` still holds the Te
 - An Apple Services ID and a Sign in with Apple key. **The Apple OAuth client secret expires every 6 months**, so it needs renewing around 2027-06.
 
 **Next:** stage 2, writes for full parity. Then stage 3, CSV import, which needs a migration adding an import fingerprint to transactions plus saved bank mappings. Then stage 4, review and launch.
+
+**Update, same day:** the owner chose **`baseline.unsecureconnection.com`** as the website's address, not the bare domain. The bare domain still serves a GitHub Pages 404 from an unidentified Cloudflare setting, and it's left untouched. The Cloudflare project is `baseline-web`, built from `phase2-sync` with the `web` path; its first build succeeded. Supabase needs the redirect URL `https://baseline.unsecureconnection.com/**`.
