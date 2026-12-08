@@ -1,0 +1,10 @@
+// Cloudflare deploy settings: a static single-page app, no server code.
+// Every unknown path serves index.html so links like /ledger/<id> work.
+{
+  "name": "baseline-web",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}
