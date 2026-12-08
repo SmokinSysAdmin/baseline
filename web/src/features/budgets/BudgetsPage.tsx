@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { useHousehold } from '../../app/HouseholdContext'
-import { Balance, EmptyState, Meter, PageHeader } from '../../components/ui'
+import { Balance, EmptyState, Meter, PageHeader, Section } from '../../components/ui'
+import { ErrorText, useAction } from '../../components/forms'
+import { setBudgetActive } from '../../data/mutations'
 import { PeriodPicker } from '../../components/PeriodPicker'
 import { budgetReport, type BudgetReport } from '../../domain/calculators'
 import { monthOf, nextMonth, previousMonth } from '../../domain/calendar'
@@ -15,14 +17,18 @@ import { formatMonth, formatPercent } from '../../lib/format'
 const STATE_LABEL = { under: 'On track', nearLimit: 'Near limit', over: 'Over' } as const
 
 export function BudgetsPage() {
-  const { ledger } = useHousehold()
+  const { household, ledger } = useHousehold()
   const [month, setMonth] = useState<MonthKey>(() => monthOf(new Date()))
   const [editing, setEditing] = useState<Budget | 'new' | null>(null)
+  const toggle = useAction()
   const currency = ledger.accounts[0]?.currencyCode ?? 'USD'
   const reports = ledger.budgets
     .map((b) => budgetReport(b, month, ledger.transactions))
     .filter((r): r is BudgetReport => r !== null)
-  const inactive = ledger.budgets.filter((b) => !reports.some((r) => r.budgetID === b.id))
+  const paused = ledger.budgets.filter((b) => !b.isActive).sort((a, b) => a.name.localeCompare(b.name))
+  // Switched on, but their months don't include this one.
+  const elsewhere = ledger.budgets.filter((b) => b.isActive && !reports.some((r) => r.budgetID === b.id))
+  const setActive = (b: Budget, isActive: boolean) => toggle.run(() => setBudgetActive(household.id, b.id, isActive))
 
   return (
     <>
@@ -34,31 +40,68 @@ export function BudgetsPage() {
         onPrevious={() => setMonth(previousMonth(month))}
         onNext={() => setMonth(nextMonth(month))}
       />
+      <ErrorText message={toggle.error} />
       {reports.length === 0 ? (
         <EmptyState
-          title={ledger.budgets.length === 0 ? 'No budgets yet' : 'No budget covers this month'}
+          title={ledger.budgets.length === 0 ? 'No budgets yet' : 'No budget running this month'}
           text="Budgets set a monthly limit per category and show what's left as you spend."
         />
       ) : (
         reports.map((r) => (
-          <BudgetCard key={r.budgetID} report={r} currency={currency}
-            onEdit={() => setEditing(ledger.budgets.find((b) => b.id === r.budgetID) ?? null)} />
+          <BudgetCard key={r.budgetID} report={r} currency={currency} busy={toggle.busy}
+            onEdit={() => setEditing(ledger.budgets.find((b) => b.id === r.budgetID) ?? null)}
+            onPause={() => {
+              const b = ledger.budgets.find((x) => x.id === r.budgetID)
+              if (b) void setActive(b, false)
+            }} />
         ))
       )}
-      {inactive.length > 0 && (
-        <p className="muted small">
-          Not running this month:{' '}
-          {inactive.map((b, i) => (
-            <span key={b.id}>{i > 0 && ', '}<button className="link" onClick={() => setEditing(b)}>{b.name}</button></span>
-          ))}
-        </p>
+      {paused.length > 0 && (
+        <Section title="Paused">
+          <div className="list card">
+            {paused.map((b) => (
+              <div key={b.id} className="list-row">
+                <div className="grow">
+                  <div>{b.name} <span className="pill">Paused</span></div>
+                  <div className="muted small">Counts nothing until you resume it.</div>
+                </div>
+                <button className="btn quiet small" onClick={() => setEditing(b)}>Edit</button>
+                <button className="btn primary small" disabled={toggle.busy} onClick={() => void setActive(b, true)}>Resume</button>
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
+      {elsewhere.length > 0 && (
+        <Section title="Not in this month">
+          <div className="list card">
+            {elsewhere.map((b) => (
+              <div key={b.id} className="list-row">
+                <div className="grow">
+                  <div>{b.name}</div>
+                  <div className="muted small">{monthsCovered(b)}</div>
+                </div>
+                <button className="btn quiet small" onClick={() => setEditing(b)}>Edit</button>
+              </div>
+            ))}
+          </div>
+        </Section>
       )}
       {editing && <BudgetEditor existing={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
     </>
   )
 }
 
-function BudgetCard({ report: r, currency, onEdit }: { report: BudgetReport; currency: string; onEdit: () => void }) {
+/** Which months a budget applies to, e.g. "Jan 2027 onwards". */
+function monthsCovered(b: Budget): string {
+  const start = formatMonth(b.startMonth.year, b.startMonth.month)
+  if (!b.repeatsMonthly) return `${start} only`
+  return b.endMonth ? `${start} to ${formatMonth(b.endMonth.year, b.endMonth.month)}` : `${start} onwards`
+}
+
+function BudgetCard({ report: r, currency, busy, onEdit, onPause }: {
+  report: BudgetReport; currency: string; busy: boolean; onEdit: () => void; onPause: () => void
+}) {
   return (
     <section className="card budget">
       <div className="budget-head">
@@ -66,6 +109,7 @@ function BudgetCard({ report: r, currency, onEdit }: { report: BudgetReport; cur
         <div className="row gap">
           <span className={`pill ${r.overallState}`}>{STATE_LABEL[r.overallState]}</span>
           <button className="btn quiet small" onClick={onEdit}>Edit</button>
+          <button className="btn quiet small" disabled={busy} onClick={onPause}>Pause</button>
         </div>
       </div>
       {r.totalLimit !== null && (
