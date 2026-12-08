@@ -8,7 +8,8 @@
 --
 -- They are SECURITY INVOKER: the caller's row-level security applies to
 -- every statement, exactly as if the website had sent them one by one. The
--- explicit membership checks only give a clearer error first.
+-- explicit membership checks only give a clearer error first. (They can't use
+-- private.is_household_member: callers have no access to that schema.)
 --
 -- Also: one limit per category per budget, which the app has always assumed
 -- (BudgetDraftValidator refuses duplicates) but the database never enforced.
@@ -41,7 +42,8 @@ security invoker
 set search_path = ''
 as $$
 begin
-  if not private.is_household_member(target_household) then
+  -- Row-level security shows a household only to its members.
+  if not exists (select 1 from public.households where id = target_household) then
     raise exception 'Not a member of this household' using errcode = '42501';
   end if;
   if jsonb_array_length(coalesce(new_accounts, '[]'::jsonb)) = 0 then
@@ -171,7 +173,8 @@ security invoker
 set search_path = ''
 as $$
 begin
-  if not private.is_household_member(target_household) then
+  -- Row-level security shows a household only to its members.
+  if not exists (select 1 from public.households where id = target_household) then
     raise exception 'Not a member of this household' using errcode = '42501';
   end if;
   if jsonb_array_length(coalesce(new_limits, '[]'::jsonb)) = 0 then
