@@ -319,3 +319,31 @@ This work is on branch **`phase2-sync`**, draft PR #1. `main` still holds the Te
 - Completion is stored per user per phone. The tour can be replayed from Settings → Take the guided tour. Erase and delete-account reset the tutorial and tour flags.
 - The repo was made **public** on 2026-12-07 after private-repo macOS Actions minutes ran out. I checked the history and no secrets have ever been committed.
 - A GitHub Actions outage that day delayed CI. When the arm64 queue is congested, `macos-15-intel` is the fallback.
+
+---
+
+## Session log — 2026-12-08: the website, stage 1
+
+**Owner decisions:**
+- The website gets **full parity** with the app, **plus CSV import** from any bank into chosen accounts. That import is web-only at first.
+- Hosting is on Cloudflare. The domain is registered at Squarespace, but its DNS is already on Cloudflare. It used to point at an empty GitHub Pages site.
+- Sign-in is Apple and Google from day one. Email waits for custom SMTP.
+
+**Stage 1 (pushed to `phase2-sync`, Web CI green):**
+- `web/` is a Vite + React + TypeScript single-page app using supabase-js (PKCE OAuth), TanStack Query and React Router.
+- It works online only. The whole ledger is loaded per household and refreshed on focus and every 30 seconds.
+- `web/src/domain/` ports the app's calculators, with 30 tests that run in both UTC and America/Chicago.
+- **Recurring postings must match the phones exactly:**
+  - The occurrence key is `<RULE UUID IN UPPER CASE>#<index>`, because Swift's `uuidString` is upper case.
+  - The id is UUIDv5 of `<household lower>|<key>`, with namespace `6C1B2D84-…9D13`.
+  - Both are checked against an independent Python value.
+- Read-only screens: Home, Ledger (with filters and an entry detail page), Budgets, Insights (with a validated colour-blind-safe chart), and Settings (theme, week start, household switcher, sign out).
+- SF Symbol names are mapped to Lucide icons in `src/lib/icons.tsx`.
+- Deployment: `web/wrangler.jsonc` is a static-assets Worker with single-page-app fallback. `web/public/_headers` holds a strict CSP plus HSTS.
+
+**Owner setup needed:**
+- Supabase redirect URLs.
+- A Cloudflare Git-connected deploy with root `web`. It must replace the old GitHub Pages DNS record.
+- An Apple Services ID and a Sign in with Apple key. **The Apple OAuth client secret expires every 6 months**, so it needs renewing around 2027-06.
+
+**Next:** stage 2, writes for full parity. Then stage 3, CSV import, which needs a migration adding an import fingerprint to transactions plus saved bank mappings. Then stage 4, review and launch.
