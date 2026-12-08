@@ -62,11 +62,10 @@ begin
 
   insert into public.accounts (id, household_id, name, kind, opening_balance_minor_units, currency_code,
     symbol_name, color_hex, sort_index)
-  select gen_random_uuid(), target_household, a.name, a.kind, a.opening_balance_minor_units, a.currency_code,
-    a.symbol_name, a.color_hex, (a.ord - 1)::integer
-  from jsonb_to_recordset(new_accounts) with ordinality
-    as a(name text, kind text, opening_balance_minor_units bigint, currency_code text, symbol_name text,
-         color_hex text, ord bigint);
+  select gen_random_uuid(), target_household, a.value->>'name', a.value->>'kind',
+    (a.value->>'opening_balance_minor_units')::bigint, a.value->>'currency_code',
+    a.value->>'symbol_name', a.value->>'color_hex', (a.ord - 1)::integer
+  from jsonb_array_elements(new_accounts) with ordinality as a(value, ord);
 end;
 $$;
 
@@ -201,8 +200,9 @@ begin
       select (x->>'category_id')::uuid from jsonb_array_elements(new_limits) x));
 
   insert into public.budget_limits (id, household_id, budget_id, category_id, limit_minor_units, sort_index)
-  select gen_random_uuid(), target_household, target_budget, n.category_id, n.limit_minor_units, (n.ord - 1)::integer
-  from jsonb_to_recordset(new_limits) with ordinality as n(category_id uuid, limit_minor_units bigint, ord bigint)
+  select gen_random_uuid(), target_household, target_budget, (n.value->>'category_id')::uuid,
+    (n.value->>'limit_minor_units')::bigint, (n.ord - 1)::integer
+  from jsonb_array_elements(new_limits) with ordinality as n(value, ord)
   on conflict (budget_id, category_id) do update set
     limit_minor_units = excluded.limit_minor_units, sort_index = excluded.sort_index;
 end;
