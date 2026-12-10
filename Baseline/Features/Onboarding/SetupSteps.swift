@@ -98,15 +98,11 @@ struct SetupAccountsStep: View {
                         }
                         .pickerStyle(.segmented)
 
-                        HStack {
-                            Text(account.currencyCode)
-                                .font(Typography.label)
-                                .foregroundStyle(Palette.textSecondary)
-                            TextField("0.00", text: $account.balance.text)
-                                .keyboardType(.decimalPad)
-                                .textFieldStyle(.roundedBorder)
-                                .accessibilityLabel("Opening balance")
-                        }
+                        AmountField(
+                            text: $account.balance.text,
+                            currencyCode: account.currencyCode,
+                            accessibilityLabel: "Opening balance"
+                        )
 
                         Toggle(account.kind == .card ? "I owe this on the card" : "This account is overdrawn",
                                isOn: $account.isOwed)

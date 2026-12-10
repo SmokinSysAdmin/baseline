@@ -1,14 +1,14 @@
 import SwiftUI
 
-/// The entry form: a keypad-first sheet for creating or editing one transaction.
+/// The entry form: an amount-first sheet for creating or editing one transaction.
 ///
 /// ## Why the amount comes first and everything else after
 /// The amount is the only field a person always knows the moment they open this
 /// screen, and it is the only one that needs a full-width control. So it sits at
-/// the top at display size with the keypad directly under it, and the choices that
-/// can be made in any order — direction, category, account, date, labels — sit
-/// below. Someone recording a coffee can type four digits and hit Save without
-/// ever scrolling.
+/// the top at display size, with the number pad already open for a new entry, and
+/// the choices that can be made in any order — direction, category, account, date,
+/// labels — sit below. Someone recording a coffee can type the amount and hit Save
+/// without ever scrolling.
 ///
 /// ## Why the view model is built in `init`
 /// ``TransactionEditorViewModel`` needs the service and both repositories, which
@@ -66,7 +66,6 @@ struct TransactionEditorView: View {
 
                     amountCard
                     directionSelector
-                    keypad
                     detailsCard
                 }
                 .padding(.horizontal, Spacing.screenMargin)
@@ -114,37 +113,18 @@ struct TransactionEditorView: View {
                     .font(Typography.caption)
                     .foregroundStyle(Palette.textTertiary)
 
-                AmountLabel(
-                    text: amountText,
-                    tone: LedgerStyle.tone(for: viewModel.kind),
-                    emphasis: .display
+                AmountField(
+                    text: $viewModel.amountText,
+                    currencyCode: viewModel.currencyCode,
+                    accessibilityLabel: viewModel.kind == .expense ? "Amount out" : "Amount in",
+                    size: .display,
+                    tint: LedgerStyle.tone(for: viewModel.kind).color,
+                    focusOnAppear: !viewModel.isEditingExistingEntry
                 )
 
                 fieldError(viewModel.amountErrorMessage)
             }
         }
-    }
-
-    /// The magnitude only — `signStyle: .none`. The caption above and the colour of
-    /// the figure already say which direction this is, and a minus sign in front of
-    /// a number the user is mid-way through typing reads as part of the number.
-    private var amountText: String {
-        LedgerStyle.amountText(
-            viewModel.draft.amount,
-            kind: viewModel.kind,
-            currencyCode: viewModel.currencyCode,
-            signStyle: .none
-        )
-    }
-
-    private var keypad: some View {
-        AmountKeypad(
-            submitTitle: "Save",
-            isSubmitEnabled: viewModel.canSave,
-            onDigit: { viewModel.appendDigit($0) },
-            onDelete: { viewModel.deleteDigit() },
-            onSubmit: { attemptSave() }
-        )
     }
 
     // MARK: - Direction

@@ -46,37 +46,28 @@ final class TransactionEditorViewModelTests: XCTestCase {
         )
     }
 
-    // MARK: - Keypad
+    // MARK: - Amount
 
-    func testTypedDigitsProduceTheExpectedAmount() async throws {
+    func testTheAmountIsReadAsWritten() async throws {
         let fixture = try await makeFixture()
         let viewModel = fixture.viewModel
 
-        for digit in [1, 2, 5, 0] {
-            viewModel.appendDigit(digit)
-        }
+        viewModel.amountText = "755"
+        XCTAssertEqual(viewModel.draft.amount, Money(minorUnits: 75_500))
 
-        // Four keys, each shifting the previous digits one place left: 1250
-        // minor units, which is $12.50 at Money.scale == 2.
+        viewModel.amountText = "12.50"
         XCTAssertEqual(viewModel.draft.amount, Money(minorUnits: 1_250))
-        XCTAssertEqual(viewModel.buffer.digits, "1250")
     }
 
-    func testDeletingADigitShrinksTheAmountFromTheRight() async throws {
+    func testClearingTheAmountMakesItZeroAndUntouched() async throws {
         let fixture = try await makeFixture()
         let viewModel = fixture.viewModel
 
-        for digit in [1, 2, 5, 0] {
-            viewModel.appendDigit(digit)
-        }
-        viewModel.deleteDigit()
-
-        XCTAssertEqual(viewModel.draft.amount, Money(minorUnits: 125))
-
-        viewModel.clearAmount()
+        viewModel.amountText = "12.50"
+        viewModel.amountText = ""
 
         XCTAssertEqual(viewModel.draft.amount, Money.zero)
-        XCTAssertTrue(viewModel.buffer.digits.isEmpty)
+        XCTAssertTrue(viewModel.isPristine)
     }
 
     // MARK: - canSave
@@ -86,8 +77,7 @@ final class TransactionEditorViewModelTests: XCTestCase {
         let viewModel = fixture.viewModel
         viewModel.loadReferenceData()
 
-        viewModel.appendDigit(9)
-        viewModel.appendDigit(9)
+        viewModel.amountText = "0.99"
         XCTAssertFalse(viewModel.canSave, "an amount alone is not a transaction")
 
         viewModel.select(accountID: accountID)
@@ -105,7 +95,7 @@ final class TransactionEditorViewModelTests: XCTestCase {
         let viewModel = fixture.viewModel
         viewModel.loadReferenceData()
 
-        viewModel.appendDigit(5)
+        viewModel.amountText = "0.05"
 
         XCTAssertEqual(viewModel.accountErrorMessage, ValidationError.missingAccount.message)
         XCTAssertEqual(viewModel.categoryErrorMessage, ValidationError.missingCategory.message)
@@ -188,11 +178,11 @@ final class TransactionEditorViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.draft.categoryID, groceriesID)
         XCTAssertTrue(viewModel.canSave)
 
-        // The buffer is seeded, not empty: backspacing an amount that was loaded
-        // has to behave exactly like backspacing one just typed.
-        XCTAssertEqual(viewModel.buffer.digits, "4285")
-        viewModel.deleteDigit()
-        XCTAssertEqual(viewModel.draft.amount, Money(minorUnits: 428))
+        // The field is seeded with the amount as it would have been typed, so
+        // backspacing it behaves like backspacing one just typed.
+        XCTAssertEqual(viewModel.amountText, "42.85")
+        viewModel.amountText = "42.8"
+        XCTAssertEqual(viewModel.draft.amount, Money(minorUnits: 4_280))
     }
 
     // MARK: - Saving
@@ -202,9 +192,7 @@ final class TransactionEditorViewModelTests: XCTestCase {
         let viewModel = fixture.viewModel
         viewModel.loadReferenceData()
 
-        for digit in [4, 2, 8, 5] {
-            viewModel.appendDigit(digit)
-        }
+        viewModel.amountText = "42.85"
         viewModel.select(accountID: accountID)
         viewModel.select(categoryID: groceriesID)
         viewModel.payee = "Corner Market"
@@ -226,7 +214,7 @@ final class TransactionEditorViewModelTests: XCTestCase {
         let fixture = try await makeFixture()
         let viewModel = fixture.viewModel
         viewModel.loadReferenceData()
-        viewModel.appendDigit(7)
+        viewModel.amountText = "0.07"
 
         let refused = await viewModel.save()
         XCTAssertFalse(refused)
@@ -257,14 +245,13 @@ final class TransactionEditorViewModelTests: XCTestCase {
         let saved = try XCTUnwrap(found)
         let editor = makeViewModel(existing: saved, fixture: fixture)
         editor.loadReferenceData()
-        editor.appendDigit(5)
+        editor.amountText = "100.05"
 
         let edited = await editor.save()
         XCTAssertTrue(edited)
 
         let stored = try await fixture.storedTransactions()
         XCTAssertEqual(stored.count, 1, "an edit must not create a second row")
-        // "1000" with a 5 appended is "10005" minor units: $100.05.
         XCTAssertEqual(stored.first?.amount, Money(minorUnits: 10_005))
         XCTAssertEqual(stored.first?.id, createdID)
     }

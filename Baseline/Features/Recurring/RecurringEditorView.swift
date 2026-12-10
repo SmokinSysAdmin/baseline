@@ -116,18 +116,11 @@ struct RecurringEditorView: View {
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     fieldLabel(viewModel.kind == .expense ? "Amount out, each time" : "Amount in, each time")
 
-                    HStack(spacing: Spacing.s) {
-                        Text(viewModel.currencyCode)
-                            .font(Typography.numericCaption)
-                            .foregroundStyle(Palette.textTertiary)
-
-                        TextField("0.00", text: $viewModel.amountText)
-                            .font(Typography.numeric)
-                            .foregroundStyle(Palette.textPrimary)
-                            .multilineTextAlignment(.trailing)
-                            .keyboardType(.decimalPad)
-                            .accessibilityLabel("Amount for each occurrence")
-                    }
+                    AmountField(
+                        text: $viewModel.amountText,
+                        currencyCode: viewModel.currencyCode,
+                        accessibilityLabel: "Amount for each occurrence"
+                    )
 
                     fieldError(viewModel.amountErrorMessage)
                 }

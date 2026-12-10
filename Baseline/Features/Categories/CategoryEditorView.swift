@@ -5,7 +5,7 @@ import SwiftUI
 ///
 /// ## Why this form has no view model and the account editor does
 /// A view model earns its place when state has to be kept *consistent* — the
-/// account editor reconciles a digit buffer, a sign flag and a signed `Money`, and
+/// account editor reconciles a typed balance, a sign flag and a signed `Money`, and
 /// that logic is worth having somewhere testable. A category is four independent
 /// values and one validator call; wrapping it in an `@Observable` class would add a
 /// file and a construction ceremony without moving a decision out of the view. The

@@ -1,16 +1,16 @@
 import Foundation
 import Observation
 
-/// The state behind the transaction editor: one ``TransactionDraft``, one
-/// ``MoneyInputBuffer``, and the rules that keep the two — plus the chosen
+/// The state behind the transaction editor: one ``TransactionDraft``, the amount
+/// field's ``MoneyFieldText``, and the rules that keep the two — plus the chosen
 /// category — consistent with each other.
 ///
-/// ## Digits flow one way
-/// keypad → ``MoneyInputBuffer`` → `draft.amount`. The buffer is the only thing that
-/// knows how typed digits become an amount (see its doc comment: no decimal separator
-/// is ever parsed), and `draft.amount` is refreshed from it after every keystroke.
-/// Nothing writes `draft.amount` directly, which is why `draft` is `private(set)` and
-/// the editable fields are exposed one at a time below.
+/// ## The amount flows one way
+/// ``amountText`` → ``MoneyFieldText`` → `draft.amount`. The field text is the only
+/// thing that knows how typed text becomes an amount, and `draft.amount` is
+/// refreshed from it on every change. Nothing writes `draft.amount` directly, which
+/// is why `draft` is `private(set)` and the editable fields are exposed one at a
+/// time below.
 ///
 /// ## The category/kind invariant, and why it is enforced here
 /// A category declares which directions it may tag (`CategoryKind.allows(_:)`), so
@@ -43,9 +43,7 @@ final class TransactionEditorViewModel {
     /// named method or one of the field properties below.
     private(set) var draft: TransactionDraft
 
-    /// The keypad's accumulator, exposed so a caller can tell an untouched amount
-    /// from a deliberate zero.
-    private(set) var buffer: MoneyInputBuffer
+    private var amountField: MoneyFieldText
 
     private(set) var availableAccounts: [AccountSnapshot] = []
     private(set) var availableCategories: [CategorySnapshot] = []
@@ -101,11 +99,11 @@ final class TransactionEditorViewModel {
                 accountID: existing.accountID,
                 categoryID: existing.categoryID
             )
-            self.buffer = Self.makeBuffer(for: existing.amount)
+            self.amountField = MoneyFieldText(money: existing.amount)
         } else {
             self.intent = .create
             self.draft = TransactionDraft(amount: .zero, kind: .expense, date: now)
-            self.buffer = MoneyInputBuffer()
+            self.amountField = MoneyFieldText()
         }
     }
 
@@ -174,7 +172,7 @@ final class TransactionEditorViewModel {
 
     /// `true` while the user has not entered or chosen anything.
     var isPristine: Bool {
-        buffer.digits.isEmpty
+        amountText.isEmpty
             && draft.accountID == nil
             && draft.categoryID == nil
             && draft.payee.isEmpty
@@ -188,19 +186,14 @@ final class TransactionEditorViewModel {
 
     // MARK: - Amount entry
 
-    func appendDigit(_ digit: Int) {
-        buffer.append(digit: digit)
-        syncAmount()
-    }
-
-    func deleteDigit() {
-        buffer.deleteLast()
-        syncAmount()
-    }
-
-    func clearAmount() {
-        buffer.clear()
-        syncAmount()
+    /// The amount as typed: `755` is 755.00. Empty until something is typed, which
+    /// is how an untouched amount is told apart from a deliberate zero.
+    var amountText: String {
+        get { amountField.text }
+        set {
+            amountField.text = newValue
+            draft.amount = amountField.money
+        }
     }
 
     // MARK: - Selection
@@ -268,10 +261,6 @@ final class TransactionEditorViewModel {
 
     // MARK: - Private
 
-    /// Mirrors the buffer onto the draft after every keystroke, so the two can
-    /// never disagree — cheaper to guarantee than to debug.
-    private func syncAmount() { draft.amount = buffer.money }
-
     private func reconcileCategoryWithKind() {
         guard let category = selectedCategory, !category.kind.allows(draft.kind) else { return }
         draft.categoryID = nil
@@ -290,19 +279,5 @@ final class TransactionEditorViewModel {
         } else {
             errorMessage = fallback
         }
-    }
-
-    /// Seeds a buffer so backspacing an existing amount behaves exactly as it
-    /// would for one just typed. `MoneyInputBuffer` takes only digits, so the
-    /// minor-unit count is re-typed into it here; the `if let` keeps a
-    /// force-unwrap out of a loop over characters that are always digits.
-    private static func makeBuffer(for money: Money) -> MoneyInputBuffer {
-        var buffer = MoneyInputBuffer()
-        for character in String(money.magnitude.minorUnits) {
-            if let digit = character.wholeNumberValue {
-                buffer.append(digit: digit)
-            }
-        }
-        return buffer
     }
 }
