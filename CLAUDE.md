@@ -431,3 +431,15 @@ Read this section first. It sums up where everything stands. The dated entries a
    - Xcode 27 / the iOS 27 SDK before April 2027.
    - The README still describes the local-only app, and the owner hasn't approved editing it.
    - From the Phase 2 review: upload batching, tombstones for deleted recurring postings, and a sync indicator.
+
+---
+
+## Update — 2026-12-10: owner testing and setup done
+
+The owner reports all of the following done:
+- Build 17 tested: amount entry on every screen, and budget pause/resume.
+- The website's stage 2 checklist passed, and the recurring next due date on the website matches the app.
+- Supabase redirect URLs added (`https://baseline.unsecureconnection.com/**`, `http://localhost:5173/**`, `baseline://auth-callback`), and Apple sign-in for the website is set up.
+- `baseline_icon.png` deleted; the working tree is clean.
+
+**Next:** stage 3, CSV import on the website.
