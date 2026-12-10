@@ -49,63 +49,89 @@ struct BudgetLimitEditorRow: Identifiable, Equatable {
     }
 }
 
-/// One money field's editable text, backed by the app's own digit accumulator.
+/// One money field's editable text, read the way people write amounts.
 ///
-/// ## Why a field's text is not just a `String`
-/// A money field has to survive two things a plain `String` cannot: a user typing a
-/// decimal separator that differs by locale, and a value seeded from an amount that
-/// already exists. Wrapping `MoneyInputBuffer` solves both in one place — `text`
-/// renders `"12.50"` out of the buffer and reduces anything written back to digits,
-/// so the decimal point's position always comes from `Money.scale` and never from
-/// what was typed. One accumulator, no second parser, no separator bug class.
+/// Typing `755` means 755.00 and `7.55` means 7.55. Either `.` or `,` is taken as
+/// the decimal separator, whichever the keyboard offers, and only the first one
+/// counts. Anything else is dropped as it is typed, and so are digits past the
+/// currency's two decimals, so the text on screen is always exactly the amount
+/// that will be saved.
+///
+/// (The entry keypad and the account editor use ``MoneyInputBuffer`` instead,
+/// where each digit shifts in from the right like a cash machine. That suits a
+/// keypad with a live display; in a plain text field it read as 755 → 7.55.)
 struct MoneyFieldText: Equatable {
 
-    private var buffer: MoneyInputBuffer
+    /// Enough for the largest amount the validators accept, and then some; the
+    /// validators give the message for anything too large.
+    static let maxWholeDigits = 10
 
-    /// Seeds the field from an existing amount, digit by digit, so backspacing
-    /// behaves exactly as it would for a value just typed.
+    private var typed: String
+
+    /// Seeds the field from an existing amount: `755` for a whole amount,
+    /// `755.50` otherwise.
     init(money: Money = .zero) {
-        var buffer = MoneyInputBuffer()
-        if !money.isZero {
-            for character in String(money.magnitude.minorUnits) {
-                if let digit = character.wholeNumberValue {
-                    buffer.append(digit: digit)
-                }
-            }
-        }
-        self.buffer = buffer
+        typed = money.isZero ? "" : Self.render(money.magnitude)
     }
 
-    /// The decimal rendering, empty while nothing has been typed so a fresh field
-    /// shows its prompt rather than a misleading `"0.00"`.
+    /// Empty while nothing has been typed, so a fresh field shows its prompt
+    /// rather than a misleading `"0.00"`.
     var text: String {
-        get { buffer.digits.isEmpty ? "" : buffer.displayText }
-        set {
-            var rebuilt = MoneyInputBuffer()
-            for character in newValue {
-                if let digit = character.wholeNumberValue, (0...9).contains(digit) {
-                    rebuilt.append(digit: digit)
-                }
-            }
-            buffer = rebuilt
-        }
+        get { typed }
+        set { typed = Self.sanitized(newValue) }
     }
 
     /// The amount typed so far. An empty field is zero, which for a budget limit is
     /// a legitimate "no spend allowed" envelope rather than an error.
-    var money: Money { buffer.money }
+    var money: Money {
+        let parts = typed.split(separator: Self.separator(in: typed) ?? ".", omittingEmptySubsequences: false)
+        let whole = Int(parts.first ?? "") ?? 0
+        let fractionText = parts.count > 1 ? String(parts[1]) : ""
+        let padded = fractionText.padding(toLength: Money.scale, withPad: "0", startingAt: 0)
+        return Money(minorUnits: whole * Self.unit + (Int(padded) ?? 0))
+    }
+
+    private static var unit: Int {
+        (0..<Money.scale).reduce(1) { value, _ in value * 10 }
+    }
+
+    private static func separator(in text: String) -> Character? {
+        text.first { $0 == "." || $0 == "," }
+    }
+
+    static func sanitized(_ raw: String) -> String {
+        var whole = ""
+        var fraction = ""
+        var separator: Character?
+        for character in raw {
+            if character == "." || character == "," {
+                if separator == nil { separator = character }
+            } else if character.isASCII, character.isWholeNumber {
+                if separator == nil {
+                    if whole.count < maxWholeDigits { whole.append(character) }
+                } else if fraction.count < Money.scale {
+                    fraction.append(character)
+                }
+            }
+        }
+        guard let separator else { return whole }
+        return whole + String(separator) + fraction
+    }
+
+    private static func render(_ money: Money) -> String {
+        let whole = money.minorUnits / unit
+        let cents = money.minorUnits % unit
+        guard cents != 0 else { return String(whole) }
+        let fraction = String(cents)
+        return "\(whole)." + String(repeating: "0", count: Money.scale - fraction.count) + fraction
+    }
 }
 
 /// One category's limit inside the budget editor: the category, an amount field,
 /// and a way to take the limit off again.
 ///
-/// ## Why the field is a digits-in, decimal-out currency field
-/// The `text` binding renders `MoneyInputBuffer.displayText` — `"12.50"` — while
-/// everything typed into it is reduced to digits before it reaches the buffer. That
-/// is the same accumulator model the transaction keypad uses, and it is what keeps
-/// this app from ever parsing a locale's decimal separator: typing `1 2 5 0`
-/// produces $12.50 in every region, and a user who types a `.` or a `,` simply has
-/// it ignored rather than getting an amount off by a factor of a hundred.
+/// ## How the field reads what is typed
+/// See ``MoneyFieldText``: `250` is 250.00, and `12.50` is 12.50.
 ///
 /// The currency *symbol* is drawn beside the field rather than inside the editable
 /// text, because a symbol inside the field would be something the user can
@@ -131,8 +157,8 @@ struct CategoryLimitRow: View {
     ///   - tint: Its colour, already resolved by `LedgerStyle.tint(forHex:)`.
     ///   - currencySymbol: A short currency marker shown beside the field — the
     ///     ISO code is fine; this row does not attempt to localise a symbol.
-    ///   - amountText: The decimal rendering of the limit. The owner is expected to
-    ///     strip everything but digits on write; see this type's doc comment.
+    ///   - amountText: The limit as typed. The owner sanitises it on write; see
+    ///     ``MoneyFieldText``.
     ///   - onRemove: Takes the limit off this category.
     init(
         categoryName: String,
@@ -185,7 +211,7 @@ struct CategoryLimitRow: View {
                 .font(Typography.numeric)
                 .foregroundStyle(Palette.textPrimary)
                 .multilineTextAlignment(.trailing)
-                .keyboardType(.numberPad)
+                .keyboardType(.decimalPad)
                 .frame(width: 96)
                 .accessibilityLabel("Monthly limit for \(categoryName)")
         }

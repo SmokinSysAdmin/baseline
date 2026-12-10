@@ -54,7 +54,7 @@ final class FirstRunSetupModelTests: XCTestCase {
 
     func testAnOwedBalanceIsSavedAsNegative() {
         var account = SetupAccount(name: "Visa", kind: .card, currencyCode: "CAD")
-        account.balance.text = "1250"
+        account.balance.text = "12.50"
         account.isOwed = true
 
         XCTAssertEqual(account.draft.openingBalance, Money(minorUnits: -1_250))
@@ -98,10 +98,10 @@ final class FirstRunSetupModelTests: XCTestCase {
 
     func testFinishingSavesTheChosenAccountsAndCategories() async throws {
         let model = FirstRunSetupModel(currency: "CAD")
-        model.accounts[0].balance.text = "50000"
+        model.accounts[0].balance.text = "500"
         model.addAccount()
         model.accounts[1].name = "Visa"
-        model.accounts[1].balance.text = "12000"
+        model.accounts[1].balance.text = "120"
         model.accounts[1].isOwed = true
         model.categories[0].isIncluded = false
         model.addCategory(name: "Kids", kind: .expense, symbolName: "tag.fill", colorHex: "#1F6F78")

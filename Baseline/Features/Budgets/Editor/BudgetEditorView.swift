@@ -197,7 +197,7 @@ struct BudgetEditorView: View {
                             .font(Typography.numeric)
                             .foregroundStyle(Palette.textPrimary)
                             .multilineTextAlignment(.trailing)
-                            .keyboardType(.numberPad)
+                            .keyboardType(.decimalPad)
                             .accessibilityLabel("Overall limit")
                     }
                 }

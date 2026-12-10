@@ -1,5 +1,6 @@
 import type { Account, Budget, BudgetLimit, Category, RecurringRule, Transaction } from '../domain/types'
 import { UNASSIGNED_ACCOUNT_NAME, UNCATEGORIZED } from '../domain/types'
+import { nextDueDate } from '../domain/recurrence'
 
 // Database rows as PostgREST returns them, and the mapping to the screens'
 // shapes. Mirrors Baseline/Sync/LedgerQueries.swift.
@@ -65,13 +66,23 @@ export function toTransaction(r: TransactionRow, accounts: Map<string, Account>,
   }
 }
 
-export const toRule = (r: RuleRow): RecurringRule => ({
-  id: r.id, name: r.name, amount: Number(r.amount_minor_units), kind: oneOf(r.kind, ['expense', 'income'], 'expense'),
-  cadence: oneOf(r.cadence, ['weekly', 'biweekly', 'monthly', 'yearly'], 'monthly'),
-  anchorDate: new Date(r.anchor_date), occurrenceIndex: r.occurrence_index, nextDueDate: new Date(r.next_due_date),
-  endDate: r.end_date ? new Date(r.end_date) : null, isActive: r.is_active, autoPost: r.auto_post, note: r.note,
-  accountID: r.account_id, categoryID: r.category_id,
-})
+/**
+ * The next due date is worked out from the start date and how many
+ * occurrences have passed, as the phones do (RecurringListViewModel). The
+ * stored next_due_date is only a cache, and one written by an older build or
+ * the one-time import can be out of date; it is used only for a paused or
+ * ended rule, which has no next date.
+ */
+export const toRule = (r: RuleRow): RecurringRule => {
+  const rule = {
+    id: r.id, name: r.name, amount: Number(r.amount_minor_units), kind: oneOf(r.kind, ['expense', 'income'], 'expense'),
+    cadence: oneOf(r.cadence, ['weekly', 'biweekly', 'monthly', 'yearly'], 'monthly'),
+    anchorDate: new Date(r.anchor_date), occurrenceIndex: r.occurrence_index, nextDueDate: new Date(r.next_due_date),
+    endDate: r.end_date ? new Date(r.end_date) : null, isActive: r.is_active, autoPost: r.auto_post, note: r.note,
+    accountID: r.account_id, categoryID: r.category_id,
+  } satisfies RecurringRule
+  return { ...rule, nextDueDate: nextDueDate(rule) ?? rule.nextDueDate }
+}
 
 /** Budgets newest first, each with its limits in their saved order. */
 export function toBudgets(budgets: BudgetRow[], limits: LimitRow[], categories: Map<string, Category>): Budget[] {

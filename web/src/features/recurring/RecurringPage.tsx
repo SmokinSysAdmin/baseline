@@ -5,7 +5,7 @@ import { useHousehold } from '../../app/HouseholdContext'
 import { Amount, EmptyState, PageHeader, Section } from '../../components/ui'
 import { ErrorText, useAction } from '../../components/forms'
 import { postDue } from '../../data/mutations'
-import type { RecurringRule } from '../../domain/types'
+import { UNCATEGORIZED, type RecurringRule } from '../../domain/types'
 import { formatDate } from '../../lib/format'
 import { RecurringEditor } from './RecurringEditor'
 
@@ -18,6 +18,7 @@ export function RecurringPage() {
   const [now] = useState(() => new Date())
   const active = ledger.rules.filter((r) => r.isActive)
   const paused = ledger.rules.filter((r) => !r.isActive)
+  const categoryName = (r: RecurringRule) => ledger.categories.find((c) => c.id === r.categoryID)?.name ?? UNCATEGORIZED.name
   const currencyFor = (r: RecurringRule) => ledger.accounts.find((a) => a.id === r.accountID)?.currencyCode ?? 'USD'
 
   const row = (r: RecurringRule) => {
@@ -27,7 +28,7 @@ export function RecurringPage() {
         <button className="grow plain text-left" onClick={() => setEditing(r)}>
           <div>{r.name}</div>
           <div className="muted small">
-            {CADENCE[r.cadence]} · {r.autoPost ? 'Posts itself' : 'You post it'}
+            {CADENCE[r.cadence]} · {categoryName(r)} · {r.autoPost ? 'Posts itself' : 'You post it'}
             {r.isActive && <> · next {formatDate(r.nextDueDate)}</>}
           </div>
         </button>

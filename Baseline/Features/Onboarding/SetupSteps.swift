@@ -103,7 +103,7 @@ struct SetupAccountsStep: View {
                                 .font(Typography.label)
                                 .foregroundStyle(Palette.textSecondary)
                             TextField("0.00", text: $account.balance.text)
-                                .keyboardType(.numberPad)
+                                .keyboardType(.decimalPad)
                                 .textFieldStyle(.roundedBorder)
                                 .accessibilityLabel("Opening balance")
                         }
