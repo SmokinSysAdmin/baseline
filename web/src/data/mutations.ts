@@ -244,6 +244,10 @@ export async function postDue(h: string, ledger: Ledger, onlyRuleID?: string): P
 
 // MARK: - Household
 
+export async function createHousehold(name: string): Promise<string> {
+  return run(supabase.rpc('create_household', { household_name: name.trim(), seed_defaults: false }))
+}
+
 /** Null when the code is wrong, used or expired. */
 export async function joinHousehold(code: string): Promise<string | null> {
   return run(supabase.rpc('accept_household_invite', { invite_code: code.trim().toUpperCase() }))
