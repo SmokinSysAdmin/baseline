@@ -358,3 +358,76 @@ This work is on branch **`phase2-sync`**, draft PR #1. `main` still holds the Te
 - **Recurring on the website:** the next due date is now worked out from the start date and occurrence index, as the phones do. The stored `next_due_date` is only a cache and can be out of date.
 - **Households:** owner decision: anyone signed in may create a household, in the app or on the website. The sign-up allow-list stays off for now.
 - TestFlight **build 17** has all of this.
+
+---
+
+## Handoff for the next session — 2026-12-10
+
+Read this section first. It sums up where everything stands. The dated entries above give the detail.
+
+### Where things are
+
+- **Branch `phase2-sync`** (draft PR #1 into `main`) holds all Phase 2 work: the synced iOS app, the Supabase backend, and the website. `main` still has the Phase 1 local-only app. The working tree is clean, apart from the untracked `baseline_icon.png`, which the owner should delete.
+- **iOS:** the latest is TestFlight **build 17**, uploaded from `phase2-sync`. CI on macOS is green.
+- **Website:** live at **https://baseline.unsecureconnection.com**, at stage 2 (full read and write parity with the app). Cloudflare Workers project `baseline-web` builds `web/` from `phase2-sync` automatically on every push. Web CI runs lint, tests in two time zones, and the build.
+- **Database:** Supabase project `pdkoprnfiswltcipdwik`. Every migration up to `20261211000000_atomic_web_writes.sql` is applied to production, and 68 pgTAP tests pass in CI. Edge Function `delete-account` is deployed.
+
+### How to work in this repo
+
+- **Commits and pushes:** conventional commits, with **no AI attribution or co-author lines**. Pushing to `phase2-sync` and running CI and TestFlight are authorized as part of Phase 2 work.
+- **Pushing `phase2-sync` deploys the website**, so a web change that needs a new database function must wait until that migration is in production.
+- **Applying migrations:** the owner runs this from the **repo root**:
+  ```
+  npx supabase@3.5.0 db push --remote --yes
+  ```
+  - The auto-mode classifier blocks Claude from running it, so ask the owner.
+  - Run from another folder, the CLI suggests a `migration repair` command. **Never run that suggestion.**
+- **Deploying the Edge Function:**
+  ```
+  npx supabase@3.5.0 functions deploy delete-account --project-ref pdkoprnfiswltcipdwik --no-verify-jwt --use-api --yes
+  ```
+- **TestFlight:**
+  - Start an upload with `gh workflow run testflight.yml --ref phase2-sync`.
+  - The build number is the run number.
+  - When GitHub has no macOS machine free, a job can be cancelled after 15 minutes in the queue without running. **This is not a code failure.** Re-run it, or fall back to `macos-15-intel`.
+  - Use `timeout` on any `gh run watch`.
+- **Secrets:** never ask for secret values in chat.
+  - Don't read `.env`, `*.p8` or `AuthKey_*`; deny rules enforce this.
+  - The publishable Supabase key and the URLs are public by design.
+  - The `sb_secret_` key, the DB password and the `powersync_role` password must never appear in chat or code.
+- **Markdown files:** append only, unless the owner explicitly asks for an edit.
+- **Owner preferences:**
+  - Plain, non-technical summaries with concrete test steps.
+  - Every amount entry must behave identically everywhere: `AmountField` + `MoneyFieldText`; `755` = 755.00.
+  - The website and the app must show the same figures. `web/src/domain/` mirrors `Baseline/Domain`, and recurring posting ids must match the phones exactly (see the stage 1 entry).
+
+### What the owner still has to do (setup)
+
+- **Supabase → Authentication → URL Configuration → Redirect URLs:** add `https://baseline.unsecureconnection.com/**`, `http://localhost:5173/**` and `baseline://auth-callback`.
+- **Apple sign-in on the website:**
+  - Services ID: `com.unsecureconnection.baseline.web`.
+  - Return URL: `https://pdkoprnfiswltcipdwik.supabase.co/auth/v1/callback`.
+  - Client IDs in Supabase: `com.unsecureconnection.baseline,com.unsecureconnection.baseline.web`.
+  - **The Apple client secret expires every 6 months; renew it around 2027-06.**
+- **Sign-up allow-list:** optional, and **the owner said not now**. The table is `private.signup_allowlist` and the hook is `public.hook_signup_allowlist`; enable it under Auth Hooks.
+- **The owner's friend:** created an empty household from an Android phone through the website. Row-level security keeps him out of the family's data. The owner was given read-only SQL listing every user and household. Nothing has been removed.
+
+### Next work, in order
+
+1. **Owner testing:**
+   - Build 17: the amount fields everywhere, and budget pause/resume.
+   - The stage 2 checklist on the website.
+   - The recurring due date: the website should now match the app. If it doesn't, check that the computer and the phone use the same time zone.
+2. **Stage 3: CSV import on the website** (owner request: "import any CSV from any financial institute" into chosen accounts).
+   - Parse in the browser and auto-detect the columns.
+   - Saved mappings per bank.
+   - Duplicate detection via an import fingerprint. This needs a migration adding the column to `transactions`, plus the matching iOS schema change (`LedgerSchema`) so PowerSync keeps it.
+   - Suggest categories.
+3. **Stage 4:** code and security review of the website, then launch.
+4. **Later:**
+   - Merge `phase2-sync` into `main` and switch Cloudflare's production branch to `main`.
+   - Custom SMTP (Resend), then turn on email sign-in (`BackendConfig.emailSignInEnabled`, `web/src/config.ts`).
+   - Revoke the Apple token on account deletion; App Store review requires it.
+   - Xcode 27 / the iOS 27 SDK before April 2027.
+   - The README still describes the local-only app, and the owner hasn't approved editing it.
+   - From the Phase 2 review: upload batching, tombstones for deleted recurring postings, and a sync indicator.
