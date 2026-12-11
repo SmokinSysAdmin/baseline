@@ -1,4 +1,3 @@
-import SwiftData
 import SwiftUI
 
 /// Which sheet the categories screen currently has up. One enum driving one
@@ -38,23 +37,15 @@ struct CategoryListView: View {
 
     @Environment(AppEnvironment.self) private var appEnvironment
 
-    @Query(sort: \CategoryRecord.sortIndex, order: .forward)
-    private var categoryRecords: [CategoryRecord]
-
-    /// Only for counting entries per category — the delete sheet states that
-    /// number, and a consequence the user cannot see is not one they agreed to.
-    @Query(sort: \TransactionRecord.date, order: .reverse)
-    private var transactionRecords: [TransactionRecord]
-
     @State private var viewModel = CategoryListViewModel()
     @State private var sheetRoute: CategorySheetRoute?
 
     private var categorySnapshots: [CategorySnapshot] {
-        CategoryMapper.snapshots(from: categoryRecords)
+        appEnvironment.ledger.categories
     }
 
     private var transactionSnapshots: [TransactionSnapshot] {
-        TransactionMapper.snapshots(from: transactionRecords)
+        appEnvironment.ledger.transactions
     }
 
     var body: some View {
@@ -163,12 +154,12 @@ struct CategoryListView: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if category.isArchived {
                 Button("Restore") {
-                    viewModel.unarchive(category.id, using: appEnvironment.categoryService)
+                    Task { await viewModel.unarchive(category.id, using: appEnvironment.categoryService) }
                 }
                 .tint(Palette.brand)
             } else {
                 Button("Archive") {
-                    viewModel.archive(category.id, using: appEnvironment.categoryService)
+                    Task { await viewModel.archive(category.id, using: appEnvironment.categoryService) }
                 }
                 .tint(Palette.brand)
             }
@@ -210,14 +201,14 @@ struct CategoryListView: View {
                 reassignmentTargets: viewModel.reassignmentTargets(excluding: category.id),
                 defaultTargetID: viewModel.systemFallbackCategory?.id,
                 onArchiveInstead: {
-                    viewModel.archive(category.id, using: appEnvironment.categoryService)
+                    Task { await viewModel.archive(category.id, using: appEnvironment.categoryService) }
                 },
                 onDelete: { destinationID in
-                    viewModel.delete(
+                    Task { await viewModel.delete(
                         category.id,
                         reassigningTo: destinationID,
                         using: appEnvironment.categoryService
-                    )
+                    ) }
                 }
             )
         }
@@ -282,7 +273,6 @@ private struct CategoryRow: View {
 
 #Preview {
     NavigationStack { CategoryListView() }
-        .modelContainer(PreviewSupport.container)
         .environment(PreviewSupport.environment)
         .preferredColorScheme(.dark)
 }

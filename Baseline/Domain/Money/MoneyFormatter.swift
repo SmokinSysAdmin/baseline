@@ -56,7 +56,7 @@ struct MoneyFormatter: Sendable {
     /// attach a prefix to "$0.00".
     private func signedValue(for money: Money, kind: TransactionKind) -> Decimal {
         guard !money.isZero else { return money.decimalValue }
-        return kind == .expense ? -money.decimalValue : money.decimalValue
+        return kind.sign < 0 ? -money.decimalValue : money.decimalValue
     }
 
     private func currencyString(for value: Decimal) -> String {

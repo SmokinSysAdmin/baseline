@@ -10,7 +10,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(24);
+select plan(48);
 
 insert into auth.users (id, email, aud, role) values
   ('11111111-1111-1111-1111-111111111111', 'alex@example.com', 'authenticated', 'authenticated'),
@@ -100,9 +100,11 @@ select is(
 
 -- ---------------------------------------------------------------- invites
 select pg_temp.sign_in('11111111-1111-1111-1111-111111111111');
-insert into household_invites (household_id) values (current_setting('test.alex_home')::uuid);
-select set_config('test.code',
-  (select code from household_invites where household_id = current_setting('test.alex_home')::uuid), true);
+select throws_ok(
+  $$insert into household_invites (household_id, code) values (current_setting('test.alex_home')::uuid, 'GUESS0000000')$$,
+  '42501', null, 'a client cannot choose an invite code');
+select set_config('test.code', public.create_invite(current_setting('test.alex_home')::uuid), true);
+select is(length(current_setting('test.code')), 12, 'invite codes are 12 characters');
 
 select pg_temp.sign_in('22222222-2222-2222-2222-222222222222');
 select is(
@@ -115,12 +117,22 @@ select is(
   (select count(*)::int from households), 2, 'and still sees their own household');
 
 select pg_temp.sign_in('33333333-3333-3333-3333-333333333333');
+select is(
+  public.accept_household_invite(current_setting('test.code')),
+  null::uuid, 'an invite works only once');
+select is(
+  public.accept_household_invite('NOT-A-CODE'),
+  null::uuid, 'an unknown code gets the same answer');
+
 select throws_ok(
-  format('select public.accept_household_invite(%L)', current_setting('test.code')),
-  'P0002', 'That invite code is not valid', 'an invite works only once');
+  format('select public.create_invite(%L::uuid)', current_setting('test.alex_home')),
+  '42501', 'Only the household owner can invite people', 'only owners can invite');
+
+-- Jo has used 2 wrong codes above; 3 more reach the limit of 5 an hour.
+select public.accept_household_invite('WRONG-' || n) from generate_series(1, 3) as n;
 select throws_ok(
-  $$select public.accept_household_invite('NOT-A-CODE')$$,
-  'P0002', 'That invite code is not valid', 'an unknown code gets the same message');
+  $$select public.accept_household_invite('ANOTHER-GUESS')$$,
+  'P0001', 'Too many wrong codes. Try again in an hour.', 'wrong codes are throttled');
 
 -- ---------------------------------------------------------------- integrity
 select pg_temp.sign_in('11111111-1111-1111-1111-111111111111');
@@ -147,6 +159,95 @@ select is(
 select is(
   (select household_id from transactions where id = 'aaaaaaaa-0000-0000-0000-000000000001'),
   current_setting('test.alex_home')::uuid, 'without clearing the household');
+
+-- ---------------------------------------------------------------- members
+select pg_temp.sign_in('22222222-2222-2222-2222-222222222222');
+select throws_ok(
+  format('select public.remove_member(%L::uuid, %L::uuid)', current_setting('test.alex_home'),
+         '11111111-1111-1111-1111-111111111111'),
+  '42501', 'Only the household owner can remove people', 'a member cannot remove anyone');
+delete from household_members where user_id = '22222222-2222-2222-2222-222222222222';
+select is(
+  (select count(*)::int from household_members where user_id = '22222222-2222-2222-2222-222222222222'),
+  2, 'a direct delete of a membership changes nothing; leaving goes through leave_household');
+select throws_ok(
+  $$update households set created_by = '22222222-2222-2222-2222-222222222222'$$,
+  '23514', 'created_by and created_at cannot be changed', 'who created a household cannot be rewritten');
+
+select pg_temp.sign_in('11111111-1111-1111-1111-111111111111');
+select lives_ok(
+  format('select public.remove_member(%L::uuid, %L::uuid)', current_setting('test.alex_home'),
+         '22222222-2222-2222-2222-222222222222'),
+  'the owner can remove a member');
+select pg_temp.sign_in('22222222-2222-2222-2222-222222222222');
+select is((select count(*)::int from households), 1, 'a removed member loses access at once');
+
+select lives_ok(
+  format('select public.leave_household(%L::uuid)', current_setting('test.sam_home')),
+  'the last member can leave');
+reset role;
+select is(
+  (select count(*)::int from households where id = current_setting('test.sam_home')::uuid),
+  0, 'a household its last member leaves is deleted, ledger and all');
+
+select pg_temp.sign_in('33333333-3333-3333-3333-333333333333');
+select public.create_household('One');
+select public.create_household('Two');
+select public.create_household('Three');
+select throws_ok(
+  $$select public.create_household('Four')$$,
+  'P0001', 'You are already in the maximum number of households', 'one person can be in at most 3 households');
+
+-- ---------------------------------------------------------------- setup
+reset role;
+delete from household_members where user_id = '33333333-3333-3333-3333-333333333333';
+select pg_temp.sign_in('33333333-3333-3333-3333-333333333333');
+select set_config('test.blank', public.create_household('Blank slate', false)::text, true);
+select is(
+  (select count(*)::int from categories where household_id = current_setting('test.blank')::uuid),
+  1, 'a household set up in the app starts with only Uncategorized');
+select is(
+  (select count(*)::int from categories where household_id = current_setting('test.blank')::uuid and is_system),
+  1, 'and that one is the protected fallback');
+select is(
+  (select count(*)::int from accounts where household_id = current_setting('test.blank')::uuid),
+  0, 'and no accounts, which is how the app knows setup is unfinished');
+
+-- ---------------------------------------------------------------- erase & delete
+select throws_ok(
+  format('select public.erase_household(%L::uuid, %L)', current_setting('test.alex_home'), 'Alex family'),
+  '42501', 'Only the household owner can erase it', 'only the owner can erase a household');
+
+select pg_temp.sign_in('11111111-1111-1111-1111-111111111111');
+select throws_ok(
+  format('select public.erase_household(%L::uuid, %L)', current_setting('test.alex_home'), 'Wrong name'),
+  'P0001', 'The name typed does not match this household', 'erasing needs the household name typed');
+select lives_ok(
+  format('select public.erase_household(%L::uuid, %L)', current_setting('test.alex_home'), '  alex FAMILY '),
+  'the owner can erase their household, name typed loosely');
+select is(
+  (select count(*)::int from accounts where household_id = current_setting('test.alex_home')::uuid)
+  + (select count(*)::int from transactions where household_id = current_setting('test.alex_home')::uuid),
+  0, 'erasing removes every account and entry');
+select is(
+  (select count(*)::int from categories where household_id = current_setting('test.alex_home')::uuid and is_system),
+  1, 'but keeps Uncategorized');
+select is(
+  (select count(*)::int from households where id = current_setting('test.alex_home')::uuid),
+  1, 'and the household itself, so setup can run again');
+
+select throws_ok(
+  $$select public.delete_owned_households('11111111-1111-1111-1111-111111111111')$$,
+  '42501', null, 'the app cannot call the account-deletion helper directly');
+reset role;
+set local role service_role;
+select is(
+  public.delete_owned_households('11111111-1111-1111-1111-111111111111'),
+  1, 'deleting an account deletes the households that person created');
+reset role;
+select is(
+  (select count(*)::int from households where id = current_setting('test.alex_home')::uuid),
+  0, 'and they are gone');
 
 select * from finish();
 rollback;

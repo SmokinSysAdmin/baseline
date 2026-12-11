@@ -1,24 +1,14 @@
 import Foundation
-import SwiftData
 import SwiftUI
 
 /// The Settings root: four sections that either link somewhere or change one
 /// preference, and nothing that edits data in place.
 ///
-/// ## Why the counts come from `@Query` and not from a repository call
+/// ## Why the counts come from the ledger store
 ///
-/// Three rows say how many accounts, categories and recurring rules exist. Fetching
-/// those numbers once — in `.task`, through the repositories — would be correct for
-/// exactly as long as the user stays on this screen: push into Accounts, archive
-/// one, come back, and the subtitle still claims the old number. Each `@Query` below
-/// is the simplest SwiftData offers (a sort on a stored primitive, no `#Predicate`,
-/// which is banned project-wide) and re-runs whenever anything saves on the same
-/// `mainContext`, so the counts are right without a refresh call anywhere.
-///
-/// Counting `records.count` rather than mapping to snapshots is the one place this
-/// app touches `@Model` objects outside a mapper, and it is deliberate: a count does
-/// not read a single property off a record, so there is nothing here that can go
-/// stale or trap the way a held reference would.
+/// Three rows say how many accounts, categories and recurring rules exist. The
+/// counts read ``LedgerStore`` directly, so they stay right while the user pushes
+/// into Accounts, archives one and comes back, with no refresh call anywhere.
 ///
 /// ## Why this screen links rather than duplicates
 ///
@@ -54,17 +44,6 @@ struct SettingsView: View {
     /// coming back still re-renders the subtitle underneath the row.
     private let lockController: AppLockController
 
-    /// The user's own ordering, exactly as `SwiftDataAccountRepository` sorts.
-    @Query(sort: \AccountRecord.sortIndex, order: .forward)
-    private var accountRecords: [AccountRecord]
-
-    @Query(sort: \CategoryRecord.sortIndex, order: .forward)
-    private var categoryRecords: [CategoryRecord]
-
-    /// Soonest-due first, matching the list this row links to.
-    @Query(sort: \RecurringRuleRecord.nextDueDate, order: .forward)
-    private var ruleRecords: [RecurringRuleRecord]
-
     @State private var viewModel: SettingsViewModel
 
     /// ``SettingsViewModel`` needs the preference store, which lives on
@@ -98,10 +77,12 @@ struct SettingsView: View {
 
     private var list: some View {
         List {
+            HouseholdSettingsSection()
             moneySection
             appearanceSection
             privacySection
             aboutSection
+            DangerZoneSection()
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -114,7 +95,7 @@ struct SettingsView: View {
             SettingsRowLink(
                 title: "Accounts",
                 subtitle: SettingsViewModel.itemCountLabel(
-                    accountRecords.count,
+                    appEnvironment.ledger.accounts.count,
                     singular: "account",
                     plural: "accounts"
                 ),
@@ -126,7 +107,7 @@ struct SettingsView: View {
             SettingsRowLink(
                 title: "Categories",
                 subtitle: SettingsViewModel.itemCountLabel(
-                    categoryRecords.count,
+                    appEnvironment.ledger.categories.count,
                     singular: "category",
                     plural: "categories"
                 ),
@@ -138,7 +119,7 @@ struct SettingsView: View {
             SettingsRowLink(
                 title: "Recurring",
                 subtitle: SettingsViewModel.itemCountLabel(
-                    ruleRecords.count,
+                    appEnvironment.ledger.recurringRules.count,
                     singular: "recurring item",
                     plural: "recurring items"
                 ),
@@ -242,7 +223,7 @@ struct SettingsView: View {
 
             SettingsRowLink(
                 title: "Where your data lives",
-                subtitle: "On this device, and nowhere else",
+                subtitle: "Shared with your household only",
                 symbolName: "info.circle.fill",
                 route: SettingsRoute.about
             )
@@ -308,7 +289,6 @@ struct AboutVersionRow: View {
             lockController: PreviewSupport.lockController
         )
     }
-    .modelContainer(PreviewSupport.container)
     .environment(PreviewSupport.environment)
     .environment(PreviewSupport.router)
     .preferredColorScheme(.dark)

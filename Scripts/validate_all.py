@@ -170,9 +170,33 @@ def check_resources(root: Path) -> list[str]:
         if isinstance(data, dict):
             if data.get("NSPrivacyTracking") is not False:
                 errors.append("PrivacyInfo.xcprivacy: NSPrivacyTracking must be <false/>")
-            for key in ("NSPrivacyTrackingDomains", "NSPrivacyCollectedDataTypes"):
-                if data.get(key) != []:
-                    errors.append(f"PrivacyInfo.xcprivacy: {key} must be an empty array")
+            if data.get("NSPrivacyTrackingDomains") != []:
+                errors.append("PrivacyInfo.xcprivacy: NSPrivacyTrackingDomains must be an empty array")
+            # Since Phase 2 the household ledger and the sign-in identity live on
+            # the server. Exactly these are declared, each linked to the user,
+            # never used for tracking, and only for app functionality.
+            expected_types = {
+                "NSPrivacyCollectedDataTypeEmailAddress",
+                "NSPrivacyCollectedDataTypeName",
+                "NSPrivacyCollectedDataTypeUserID",
+                "NSPrivacyCollectedDataTypeOtherFinancialInfo",
+            }
+            collected = data.get("NSPrivacyCollectedDataTypes")
+            if not isinstance(collected, list):
+                errors.append("PrivacyInfo.xcprivacy: NSPrivacyCollectedDataTypes must be an array")
+            else:
+                declared = {entry.get("NSPrivacyCollectedDataType") for entry in collected if isinstance(entry, dict)}
+                if declared != expected_types or len(collected) != len(expected_types):
+                    errors.append(f"PrivacyInfo.xcprivacy: collected data types are {sorted(declared)}, expected {sorted(expected_types)}")
+                for entry in collected:
+                    if not isinstance(entry, dict):
+                        continue
+                    if entry.get("NSPrivacyCollectedDataTypeTracking") is not False:
+                        errors.append(f"PrivacyInfo.xcprivacy: {entry.get('NSPrivacyCollectedDataType')} must not be used for tracking")
+                    if entry.get("NSPrivacyCollectedDataTypeLinked") is not True:
+                        errors.append(f"PrivacyInfo.xcprivacy: {entry.get('NSPrivacyCollectedDataType')} must be declared as linked")
+                    if entry.get("NSPrivacyCollectedDataTypePurposes") != ["NSPrivacyCollectedDataTypePurposeAppFunctionality"]:
+                        errors.append(f"PrivacyInfo.xcprivacy: {entry.get('NSPrivacyCollectedDataType')} purposes must be app functionality only")
             api_types = data.get("NSPrivacyAccessedAPITypes")
             if not isinstance(api_types, list) or len(api_types) != 1:
                 errors.append("PrivacyInfo.xcprivacy: expected exactly one NSPrivacyAccessedAPITypes entry")

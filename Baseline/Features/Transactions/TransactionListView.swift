@@ -1,50 +1,26 @@
-import SwiftData
 import SwiftUI
 
 /// The ledger: every transaction, grouped by day, newest first.
 ///
-/// ## Where the rows come from — `@Query`, deliberately
-/// This screen reads its rows with `@Query` rather than through
-/// ``TransactionRepository``, and the choice is worth stating because the rest of
-/// the app leans the other way. `@Query` is re-run by SwiftData whenever the
-/// context it watches saves, and every write in this feature goes through
-/// `TransactionService` on that same `mainContext`. So creating, editing or
-/// deleting an entry updates this list with no refresh call anywhere — which is
-/// the one thing a repository-backed list cannot promise, because it depends on
-/// every future call site remembering to re-fetch. The query itself is the
-/// simplest one SwiftData offers: a sort on a primitive column, no `#Predicate`
-/// (banned project-wide), no relationship traversal.
+/// ## Where the rows come from
+/// Straight from ``LedgerStore``, which PowerSync keeps current. Creating,
+/// editing or deleting an entry, here or on another family member's phone,
+/// updates this list with no refresh call anywhere.
 ///
 /// Filtering, searching and grouping then happen **in Swift**, in
-/// ``TransactionListViewModel``, over `TransactionSnapshot` values — the same
-/// "fetch slightly wider and narrow it in memory" rule `RecordPredicates`
-/// documents.
-///
-/// ## Why the records are mapped to snapshots immediately
-/// `TransactionMapper.snapshots(from:)` is applied at the top of the screen so
-/// nothing below this file ever holds a `@Model` object. That keeps the row view
-/// previewable from a plain value, keeps the view model testable with no
-/// persistence stack, and avoids a view body reading a relationship (`record
-/// .category?.name`), which is a per-row fault against the store.
+/// ``TransactionListViewModel``, over `TransactionSnapshot` values.
 struct TransactionListView: View {
 
     @Environment(AppEnvironment.self) private var appEnvironment
     @Environment(AppRouter.self) private var router
-
-    /// Newest first, sorted by the store on a plain `Date` column. The same
-    /// ordering `SwiftDataTransactionRepository` uses, for the same reason: a
-    /// `SortDescriptor` can only reference a persisted primitive, never the
-    /// `kind` enum bridge.
-    @Query(sort: \TransactionRecord.date, order: .reverse)
-    private var records: [TransactionRecord]
+    @Environment(TourController.self) private var tour: TourController?
 
     @State private var viewModel = TransactionListViewModel()
     @State private var isPresentingFilters = false
 
-    /// The rows as domain values. Recomputed per body pass, which is a `map` over
-    /// an already-materialized fetch result.
+    /// Newest first.
     private var snapshots: [TransactionSnapshot] {
-        TransactionMapper.snapshots(from: records)
+        appEnvironment.ledger.transactions
     }
 
     var body: some View {
@@ -75,8 +51,7 @@ struct TransactionListView: View {
         .sheet(isPresented: $router.isPresentingTransactionEditor) {
             TransactionEditorView(environment: appEnvironment)
         }
-        // `initial: true` so the first body pass hands the rows over; without it
-        // the list would stay empty until something changed in the store.
+        // `initial: true` so the first body pass hands the rows over.
         // Assigning an equal array is a no-op, so this cannot loop.
         .onChange(of: snapshots, initial: true) { _, updated in
             viewModel.replaceSnapshots(updated, calendar: appEnvironment.calendar)
@@ -146,6 +121,12 @@ struct TransactionListView: View {
         NavigationLink(value: LedgerRoute.transactionDetail(snapshot.id)) {
             TransactionRow(snapshot: snapshot, balancesHidden: appEnvironment.balancesHidden)
         }
+        // The guided tour points at the entry made during it.
+        .background {
+            if snapshot.id == tour?.createdEntryID {
+                Color.clear.tourTarget(.newestEntry)
+            }
+        }
         .listRowInsets(rowInsets)
         .listRowBackground(Palette.canvas)
         // Separators are hidden because this design separates days, not rows:
@@ -154,7 +135,7 @@ struct TransactionListView: View {
         .listRowSeparator(.hidden)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button("Delete", role: .destructive) {
-                viewModel.delete(snapshot.id, using: appEnvironment.transactionService)
+                Task { await viewModel.delete(snapshot.id, using: appEnvironment.transactionService) }
             }
         }
     }
@@ -225,6 +206,8 @@ struct TransactionListView: View {
             .clipShape(Capsule())
         }
         .buttonStyle(.plain)
+        // Measured before the padding, so the tour highlights the pill itself.
+        .tourTarget(.newEntryButton)
         .padding(.trailing, Spacing.screenMargin)
         .padding(.bottom, Spacing.xl)
         .accessibilityLabel("Add an entry")
@@ -233,7 +216,6 @@ struct TransactionListView: View {
 
 #Preview {
     NavigationStack { TransactionListView() }
-        .modelContainer(PreviewSupport.container)
         .environment(PreviewSupport.environment)
         .environment(PreviewSupport.router)
         .preferredColorScheme(.dark)

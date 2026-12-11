@@ -1,4 +1,3 @@
-import SwiftData
 import SwiftUI
 
 /// A previous/next stepper over a single month, with the month named between the
@@ -58,38 +57,27 @@ struct BudgetMonthStepper: View {
 /// The budgets tab: every budget that applies to the month on screen, each with a
 /// meter showing how much of its limit is gone.
 ///
-/// ## Rows come from `@Query`, progress from the domain layer
-/// Both queries are the simplest SwiftData offers — a sort on a stored primitive,
-/// no `#Predicate` (banned project-wide) — and both re-run whenever any service
-/// saves on the same `mainContext`, so an edited limit reaches this screen with no
-/// refresh call anywhere. Records are mapped to snapshots at the top of the file so
-/// nothing below holds a `@Model` object, and `BudgetProgressCalculator` does every
-/// piece of money arithmetic in the layer that has unit tests for it.
+/// ## Rows come from the ledger store, progress from the domain layer
+/// Both lists come from ``LedgerStore``, which PowerSync keeps current, so an
+/// edited limit reaches this screen with no refresh call anywhere.
+/// `BudgetProgressCalculator` does every piece of money arithmetic in the layer
+/// that has unit tests for it.
 ///
-/// The ledger query is the price of showing progress at all: spend against a limit
-/// is a fold over transactions, and the calculator needs them to compute one.
+/// The ledger is the price of showing progress at all: spend against a limit is
+/// a fold over transactions, and the calculator needs them to compute one.
 struct BudgetListView: View {
 
     @Environment(AppEnvironment.self) private var appEnvironment
-
-    /// Newest first, so a budget the user just created is at the top.
-    @Query(sort: \BudgetRecord.createdAt, order: .reverse)
-    private var budgetRecords: [BudgetRecord]
-
-    /// The whole ledger. Sorted newest-first only so the order is deterministic;
-    /// the calculator narrows it to the month itself.
-    @Query(sort: \TransactionRecord.date, order: .reverse)
-    private var transactionRecords: [TransactionRecord]
 
     @State private var viewModel = BudgetListViewModel()
     @State private var isPresentingEditor = false
 
     private var budgetSnapshots: [BudgetSnapshot] {
-        BudgetMapper.snapshots(from: budgetRecords)
+        appEnvironment.ledger.budgets
     }
 
     private var transactionSnapshots: [TransactionSnapshot] {
-        TransactionMapper.snapshots(from: transactionRecords)
+        appEnvironment.ledger.transactions
     }
 
     var body: some View {
@@ -181,6 +169,18 @@ struct BudgetListView: View {
                         .listRowSeparator(.hidden)
                 }
             }
+
+            if !viewModel.pausedBudgets.isEmpty {
+                SwiftUI.Section {
+                    ForEach(viewModel.pausedBudgets) { budget in
+                        pausedRow(for: budget)
+                    }
+                } header: {
+                    Text("Paused")
+                        .font(Typography.label)
+                        .foregroundStyle(Palette.textSecondary)
+                }
+            }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -203,13 +203,45 @@ struct BudgetListView: View {
         // `allowsFullSwipe: false` so a fast swipe can never reach the destructive
         // action on its own.
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button("Switch off") {
-                viewModel.setActive(entry.id, isActive: false, using: appEnvironment.budgetService)
+            Button("Pause") {
+                Task { await viewModel.setActive(entry.id, isActive: false, using: appEnvironment.budgetService) }
             }
             .tint(Palette.brand)
 
             Button("Delete", role: .destructive) {
-                viewModel.delete(entry.id, using: appEnvironment.budgetService)
+                Task { await viewModel.delete(entry.id, using: appEnvironment.budgetService) }
+            }
+        }
+    }
+
+    /// A paused budget: its name, what pausing means, and the way back.
+    private func pausedRow(for budget: BudgetSnapshot) -> some View {
+        SurfaceCard {
+            HStack(spacing: Spacing.m) {
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    Text(budget.name)
+                        .font(Typography.titleM)
+                        .foregroundStyle(Palette.textPrimary)
+                    Text("Paused. It counts nothing until you resume it.")
+                        .font(Typography.caption)
+                        .foregroundStyle(Palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button("Resume") {
+                    Task { await viewModel.setActive(budget.id, isActive: true, using: appEnvironment.budgetService) }
+                }
+                .buttonStyle(QuietButtonStyle(prominence: .tinted))
+                .accessibilityLabel("Resume \(budget.name)")
+            }
+        }
+        .listRowInsets(rowInsets)
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button("Delete", role: .destructive) {
+                Task { await viewModel.delete(budget.id, using: appEnvironment.budgetService) }
             }
         }
     }
@@ -238,7 +270,7 @@ struct BudgetListView: View {
                     .font(Typography.titleM)
                     .foregroundStyle(Palette.textPrimary)
 
-                Text("You have \(viewModel.budgets.count == 1 ? "one budget" : "\(viewModel.budgets.count) budgets") on file, and none of them covers this month. Step back or forward to find them, or create one that starts here.")
+                Text("You have \(viewModel.runningBudgets.count == 1 ? "one budget" : "\(viewModel.runningBudgets.count) budgets") switched on, and none of them covers this month. Step back or forward to find them, or create one that starts here.")
                     .font(Typography.body)
                     .foregroundStyle(Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -272,7 +304,6 @@ struct BudgetListView: View {
 
 #Preview {
     NavigationStack { BudgetListView() }
-        .modelContainer(PreviewSupport.container)
         .environment(PreviewSupport.environment)
         .environment(PreviewSupport.router)
         .preferredColorScheme(.dark)

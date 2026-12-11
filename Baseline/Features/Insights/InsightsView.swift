@@ -1,14 +1,11 @@
-import SwiftData
 import SwiftUI
 
 /// The insights tab: one window of the ledger at a time, summarised four ways.
 ///
-/// ## Rows come from `@Query`, every figure from the domain layer
-/// One query, sorted on a stored primitive with no `#Predicate` (banned project-wide),
-/// mapped to snapshots at the top of the file so nothing below holds a `@Model` object.
-/// `CashflowSummaryCalculator` and `CategoryBreakdownCalculator` then do the arithmetic
-/// in the layer that has unit tests for it, and both narrow the ledger to the window
-/// themselves — which is why the query is the whole ledger rather than a slice.
+/// ## Rows come from the ledger store, every figure from the domain layer
+/// The whole ledger from ``LedgerStore``. `CashflowSummaryCalculator` and
+/// `CategoryBreakdownCalculator` do the arithmetic in the layer that has unit tests
+/// for it, and both narrow the ledger to the window themselves.
 ///
 /// ## Why the scope selector and the stepper are separate controls
 /// They answer different questions: the selector picks how *wide* the window is, the
@@ -18,15 +15,10 @@ struct InsightsView: View {
 
     @Environment(AppEnvironment.self) private var appEnvironment
 
-    /// Newest first, so the order is deterministic; every calculator filters by date
-    /// itself.
-    @Query(sort: \TransactionRecord.date, order: .reverse)
-    private var records: [TransactionRecord]
-
     @State private var viewModel = InsightsViewModel()
 
     private var snapshots: [TransactionSnapshot] {
-        TransactionMapper.snapshots(from: records)
+        appEnvironment.ledger.transactions
     }
 
     var body: some View {
@@ -147,7 +139,6 @@ struct InsightsView: View {
 
 #Preview {
     NavigationStack { InsightsView() }
-        .modelContainer(PreviewSupport.container)
         .environment(PreviewSupport.environment)
         .environment(PreviewSupport.router)
         .preferredColorScheme(.dark)

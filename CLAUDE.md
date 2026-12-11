@@ -248,3 +248,228 @@ QA item 2 is fixed in code: `Baseline/Security/PrivacyShield.swift` shows `Priva
   - Sign-in with Apple, Google, and email.
   - A one-time import of the existing on-device SwiftData ledger.
 - **Step 4:** a web app at unsecureconnection.com, online-only against Supabase.
+
+---
+
+## Session log — 2026-12-07 (later): the app runs on the synced ledger
+
+This work is on branch **`phase2-sync`**, draft PR #1. `main` still holds the TestFlight build 7 app.
+
+**Owner setup done:**
+- Supabase project `pdkoprnfiswltcipdwik`, migration pushed with `npx supabase@3.5.0 db push --remote`. CLI 3.x targets the local stack unless given `--remote`.
+- PowerSync Cloud instance `6b16c3b6819a635a44fde0d6`. Connection, Supabase auth and sync streams are deployed.
+- Apple and Google sign-in are enabled in Supabase, and the App ID has the Sign in with Apple capability.
+- Email sign-in is **off** (`BackendConfig.emailSignInEnabled`). Supabase's built-in SMTP only reaches org members and its templates are locked. It needs custom SMTP (Resend proposed), planned together with the website's DNS work.
+
+**App architecture now:**
+- `AppSession` handles sign-in, the household and the open `LedgerContext`.
+- `LedgerStore` holds in-memory snapshots fed by PowerSync `watch`.
+- Repositories read from the store, synchronously.
+- `Data/Services/*` are async services writing through `LedgerWriter`, with one PowerSync write transaction each.
+- `LedgerUploader` sends changes through PostgREST. Permanent refusals (22xxx, 23xxx, 42501) go to the local-only `upload_rejections` table, never discarded.
+- Recurring postings use UUIDv5 ids derived from household and occurrence key.
+- `LegacyLedgerImporter` offers to import the pre-sync SwiftData ledger once, after the first sync. It maps starter categories and accounts by name and kind, and never modifies the old store.
+- The SwiftData models, schema, `StoreLocation` and `BackupExclusion` remain only for that import.
+
+**Signing:** the TestFlight archive is ad-hoc signed with `Baseline.entitlements` after the unsigned archive. Otherwise the export drops Sign in with Apple. A workflow step fails the run if the exported app lacks the entitlement. A dry run on the branch confirmed it passes, and Apple validated the build.
+
+**Privacy:** the About copy and `PrivacyInfo.xcprivacy` now declare email, name, user ID and financial info. These are linked to the user, used for app functionality only, and never for tracking. `validate_all.py` enforces exactly that set.
+
+**Still to do before merging:**
+- Code and security review findings.
+- Device test of sign-in, household create/join, the import, and offline behaviour.
+- The owner must add `baseline://auth-callback` to Supabase → Authentication → URL Configuration → Redirect URLs, or Google sign-in cannot return to the app.
+- Afterwards: the website (step 4), custom SMTP, and the README's description of the app, which still says local-only and needs the owner's permission to edit.
+
+**Update, same day: reviews done.**
+- The code review and the security review found no CRITICAL issues. Their HIGH and MEDIUM findings are fixed:
+  - The app fixes are in commit "fix: address the Phase 2 code and security review findings".
+  - The server fixes are in migration `20261208000000_harden_households.sql`, which I applied to production with `db push --remote --yes`. It covers owner-only `create_invite`, a throttle on wrong codes (accept returns NULL for an invalid code), `leave_household` and `remove_member`, a cap of 3 households per user, immutable household provenance, and an optional sign-up allow-list hook. The hook is **not enabled** yet; that is done in the Dashboard under Auth Hooks.
+  - Database tests: 36, all passing.
+- Not done (MEDIUM/LOW):
+  - Upload batching. Uploads are one request per operation and not atomic per transaction.
+  - Tombstones for deleted recurring postings, which another phone can re-post.
+  - Name-matching legacy budgets and rules across two importing phones.
+  - A no-unique `(budget_id, category_id)` constraint.
+  - A sync indicator.
+- TestFlight **build 10** was uploaded from `phase2-sync`. It is the first synced build, and the owner's device test is pending. The build numbers jumped because dry runs consume run numbers.
+
+**Update: first-run onboarding (build 11).**
+- Owner request: a friendly first run. That means a skippable tutorial, then choosing currency, opening balances and categories before using the app.
+- Built in `Baseline/Features/Onboarding/` (`FirstRunView`, `SetupSteps`, `FirstRunSetupModel`, `StarterCatalog`), with `HouseholdSetupService` writing all choices in one transaction.
+- The tutorial can be replayed from Settings.
+- "Setup finished" means the household has at least one account. `SignedInRoot` waits for the first sync, then checks.
+- Joiners see only the tutorial.
+- Migration `20261209000000_household_setup_choices.sql` gives `create_household` a `seed_defaults` flag, defaulting to true for older builds. The app passes false, so the server seeds only Uncategorized. It is applied to production.
+- 39 database tests pass. CI is green. TestFlight **build 11** is uploaded from `phase2-sync` and supersedes build 10 for testing.
+
+**Update: erase and delete account (build 12).**
+- Settings → Danger zone has two options:
+  - **Erase household data**: visible to the household creator. The server enforces owner-only. The user must type the household name. It calls `erase_household`, which keeps the household, its members and Uncategorized, so setup and the tutorial rerun.
+  - **Delete my account**: the user must type DELETE. It calls the Edge Function `supabase/functions/delete-account`, deployed with `--no-verify-jwt` because the function verifies the token itself through `auth.getUser`. The function calls `delete_owned_households`, which only service_role can execute, then `auth.admin.deleteUser`.
+- Owner decision: deleting an account deletes the households that person **created**. Households they only joined keep their data.
+- Migration `20261210000000` is applied, and 48 database tests pass.
+- Follow-up, required by Apple once the app is on the App Store: revoke the Sign in with Apple token on account deletion. That needs a Sign in with Apple key stored as a function secret.
+
+**Update: guided tour (build 13).**
+- The interactive tour lives in `Baseline/Features/Tour/`. `TourController` holds the steps and logic. `TourOverlay` draws the dim, the cut-out and a callout card with a pointer, dots and an arrow.
+- Controls report where they are on screen via `tourTarget(_:)`, which uses `onGeometryChange` and writes into `TourController.targetFrames`. Preference keys don't cross `TabView`/`NavigationStack`.
+- The tour runs after first-run setup and after the legacy import offer.
+- It has the user record a real first entry in the real editor, which shows a hint while the tour is in its editing phase. At the end it offers "Delete it, it was a test".
+- Completion is stored per user per phone. The tour can be replayed from Settings → Take the guided tour. Erase and delete-account reset the tutorial and tour flags.
+- The repo was made **public** on 2026-12-07 after private-repo macOS Actions minutes ran out. I checked the history and no secrets have ever been committed.
+- A GitHub Actions outage that day delayed CI. When the arm64 queue is congested, `macos-15-intel` is the fallback.
+
+---
+
+## Session log — 2026-12-08: the website, stage 1
+
+**Owner decisions:**
+- The website gets **full parity** with the app, **plus CSV import** from any bank into chosen accounts. That import is web-only at first.
+- Hosting is on Cloudflare. The domain is registered at Squarespace, but its DNS is already on Cloudflare. It used to point at an empty GitHub Pages site.
+- Sign-in is Apple and Google from day one. Email waits for custom SMTP.
+
+**Stage 1 (pushed to `phase2-sync`, Web CI green):**
+- `web/` is a Vite + React + TypeScript single-page app using supabase-js (PKCE OAuth), TanStack Query and React Router.
+- It works online only. The whole ledger is loaded per household and refreshed on focus and every 30 seconds.
+- `web/src/domain/` ports the app's calculators, with 30 tests that run in both UTC and America/Chicago.
+- **Recurring postings must match the phones exactly:**
+  - The occurrence key is `<RULE UUID IN UPPER CASE>#<index>`, because Swift's `uuidString` is upper case.
+  - The id is UUIDv5 of `<household lower>|<key>`, with namespace `6C1B2D84-…9D13`.
+  - Both are checked against an independent Python value.
+- Read-only screens: Home, Ledger (with filters and an entry detail page), Budgets, Insights (with a validated colour-blind-safe chart), and Settings (theme, week start, household switcher, sign out).
+- SF Symbol names are mapped to Lucide icons in `src/lib/icons.tsx`.
+- Deployment: `web/wrangler.jsonc` is a static-assets Worker with single-page-app fallback. `web/public/_headers` holds a strict CSP plus HSTS.
+
+**Owner setup needed:**
+- Supabase redirect URLs.
+- A Cloudflare Git-connected deploy with root `web`. It must replace the old GitHub Pages DNS record.
+- An Apple Services ID and a Sign in with Apple key. **The Apple OAuth client secret expires every 6 months**, so it needs renewing around 2027-06.
+
+**Next:** stage 2, writes for full parity. Then stage 3, CSV import, which needs a migration adding an import fingerprint to transactions plus saved bank mappings. Then stage 4, review and launch.
+
+**Update, same day:** the owner chose **`baseline.unsecureconnection.com`** as the website's address, not the bare domain. The bare domain still serves a GitHub Pages 404 from an unidentified Cloudflare setting, and it's left untouched. The Cloudflare project is `baseline-web`, built from `phase2-sync` with the `web` path; its first build succeeded. Supabase needs the redirect URL `https://baseline.unsecureconnection.com/**`.
+
+**Update, same day: stage 2 is live.** The website can now add, edit and delete everything the app can (`67218e6`). Migration `20261211000000_atomic_web_writes.sql` is applied to production: four SECURITY INVOKER functions (`complete_household_setup`, `delete_account_moving`, `delete_category_moving`, `save_budget`) and a unique `(budget_id, category_id)` on `budget_limits`. Run `db push` from the repo root: run from another folder, the CLI sees the applied migrations as unknown and suggests a `migration repair` that must **not** be run. TestFlight build 15 fixes the settings confirmations that closed straight after opening. Next: the owner tests the website's writes, then stage 3, CSV import.
+
+**Update, 2026-12-10:**
+- **Amounts:** every amount in the app is typed through one control, `AmountField` (the decimal number pad), read by `MoneyFieldText`: `755` is 755.00, `7.55` is 7.55. This is the owner's rule: every number entry must behave the same in every screen, and the same as on the website. `AmountKeypad` and `MoneyInputBuffer`, which filled in from the right like a cash machine, are deleted.
+- **Budgets:** budgets can be paused and resumed in the app (Manage → Pause budget; Resume from the Paused section) and on the website (a Pause button on each card, and a Paused section).
+- **Recurring on the website:** the next due date is now worked out from the start date and occurrence index, as the phones do. The stored `next_due_date` is only a cache and can be out of date.
+- **Households:** owner decision: anyone signed in may create a household, in the app or on the website. The sign-up allow-list stays off for now.
+- TestFlight **build 17** has all of this.
+
+---
+
+## Handoff for the next session — 2026-12-10
+
+Read this section first. It sums up where everything stands. The dated entries above give the detail.
+
+### Where things are
+
+- **Branch `phase2-sync`** (draft PR #1 into `main`) holds all Phase 2 work: the synced iOS app, the Supabase backend, and the website. `main` still has the Phase 1 local-only app. The working tree is clean, apart from the untracked `baseline_icon.png`, which the owner should delete.
+- **iOS:** the latest is TestFlight **build 17**, uploaded from `phase2-sync`. CI on macOS is green.
+- **Website:** live at **https://baseline.unsecureconnection.com**, at stage 2 (full read and write parity with the app). Cloudflare Workers project `baseline-web` builds `web/` from `phase2-sync` automatically on every push. Web CI runs lint, tests in two time zones, and the build.
+- **Database:** Supabase project `pdkoprnfiswltcipdwik`. Every migration up to `20261211000000_atomic_web_writes.sql` is applied to production, and 68 pgTAP tests pass in CI. Edge Function `delete-account` is deployed.
+
+### How to work in this repo
+
+- **Commits and pushes:** conventional commits, with **no AI attribution or co-author lines**. Pushing to `phase2-sync` and running CI and TestFlight are authorized as part of Phase 2 work.
+- **Pushing `phase2-sync` deploys the website**, so a web change that needs a new database function must wait until that migration is in production.
+- **Applying migrations:** the owner runs this from the **repo root**:
+  ```
+  npx supabase@3.5.0 db push --remote --yes
+  ```
+  - The auto-mode classifier blocks Claude from running it, so ask the owner.
+  - Run from another folder, the CLI suggests a `migration repair` command. **Never run that suggestion.**
+- **Deploying the Edge Function:**
+  ```
+  npx supabase@3.5.0 functions deploy delete-account --project-ref pdkoprnfiswltcipdwik --no-verify-jwt --use-api --yes
+  ```
+- **TestFlight:**
+  - Start an upload with `gh workflow run testflight.yml --ref phase2-sync`.
+  - The build number is the run number.
+  - When GitHub has no macOS machine free, a job can be cancelled after 15 minutes in the queue without running. **This is not a code failure.** Re-run it, or fall back to `macos-15-intel`.
+  - Use `timeout` on any `gh run watch`.
+- **Secrets:** never ask for secret values in chat.
+  - Don't read `.env`, `*.p8` or `AuthKey_*`; deny rules enforce this.
+  - The publishable Supabase key and the URLs are public by design.
+  - The `sb_secret_` key, the DB password and the `powersync_role` password must never appear in chat or code.
+- **Markdown files:** append only, unless the owner explicitly asks for an edit.
+- **Owner preferences:**
+  - Plain, non-technical summaries with concrete test steps.
+  - Every amount entry must behave identically everywhere: `AmountField` + `MoneyFieldText`; `755` = 755.00.
+  - The website and the app must show the same figures. `web/src/domain/` mirrors `Baseline/Domain`, and recurring posting ids must match the phones exactly (see the stage 1 entry).
+
+### What the owner still has to do (setup)
+
+- **Supabase → Authentication → URL Configuration → Redirect URLs:** add `https://baseline.unsecureconnection.com/**`, `http://localhost:5173/**` and `baseline://auth-callback`.
+- **Apple sign-in on the website:**
+  - Services ID: `com.unsecureconnection.baseline.web`.
+  - Return URL: `https://pdkoprnfiswltcipdwik.supabase.co/auth/v1/callback`.
+  - Client IDs in Supabase: `com.unsecureconnection.baseline,com.unsecureconnection.baseline.web`.
+  - **The Apple client secret expires every 6 months; renew it around 2027-06.**
+- **Sign-up allow-list:** optional, and **the owner said not now**. The table is `private.signup_allowlist` and the hook is `public.hook_signup_allowlist`; enable it under Auth Hooks.
+- **The owner's friend:** created an empty household from an Android phone through the website. Row-level security keeps him out of the family's data. The owner was given read-only SQL listing every user and household. Nothing has been removed.
+
+### Next work, in order
+
+1. **Owner testing:**
+   - Build 17: the amount fields everywhere, and budget pause/resume.
+   - The stage 2 checklist on the website.
+   - The recurring due date: the website should now match the app. If it doesn't, check that the computer and the phone use the same time zone.
+2. **Stage 3: CSV import on the website** (owner request: "import any CSV from any financial institute" into chosen accounts).
+   - Parse in the browser and auto-detect the columns.
+   - Saved mappings per bank.
+   - Duplicate detection via an import fingerprint. This needs a migration adding the column to `transactions`, plus the matching iOS schema change (`LedgerSchema`) so PowerSync keeps it.
+   - Suggest categories.
+3. **Stage 4:** code and security review of the website, then launch.
+4. **Later:**
+   - Merge `phase2-sync` into `main` and switch Cloudflare's production branch to `main`.
+   - Custom SMTP (Resend), then turn on email sign-in (`BackendConfig.emailSignInEnabled`, `web/src/config.ts`).
+   - Revoke the Apple token on account deletion; App Store review requires it.
+   - Xcode 27 / the iOS 27 SDK before April 2027.
+   - The README still describes the local-only app, and the owner hasn't approved editing it.
+   - From the Phase 2 review: upload batching, tombstones for deleted recurring postings, and a sync indicator.
+
+---
+
+## Update — 2026-12-10: owner testing and setup done
+
+The owner reports all of the following done:
+- Build 17 tested: amount entry on every screen, and budget pause/resume.
+- The website's stage 2 checklist passed, and the recurring next due date on the website matches the app.
+- Supabase redirect URLs added (`https://baseline.unsecureconnection.com/**`, `http://localhost:5173/**`, `baseline://auth-callback`), and Apple sign-in for the website is set up.
+- `baseline_icon.png` deleted; the working tree is clean.
+
+**Next:** stage 3, CSV import on the website.
+
+---
+
+## Owner decisions — 2026-12-11: stage 3 scope
+
+Stage 3 grew. Besides CSV transaction import, the owner wants: bulk categorising on the import review screen, a one-time setup import (accounts, categories, opening category balances) from a downloadable template, and split transactions. The owner will supply sample CSVs from 5 institutions; don't build the parser against guessed formats.
+
+- **Budgeting model: zero-based envelopes with carry-over.** This is new and replaces the "monthly limit" idea at the core. Every dollar of income gets a job; a category's remaining balance carries over from month to month. The owner's spreadsheet splits each expense by each partner's share of household income, paid per biweekly paycheque (e.g. $100/month × 60% ÷ 2 per pay). "Opening category balance" means the money already sitting in each envelope at migration time.
+- **Setup import lock:** a household may use the bulk setup import once, even after finishing first-run setup, as long as it never used it before. After one use it is locked (server-enforced). **Erase household data unlocks it.**
+- **Categories:** a CSV transaction import may only use existing categories. The setup import may create categories.
+- **No category suggestions yet:** categories are set by hand (bulk select helps).
+- Plan first and wait for the owner's go-ahead before code.
+
+**Further decisions, same day:**
+- Envelopes **replace** the monthly-limit budgets.
+- An overspent envelope's negative balance **carries over** until covered.
+- Baseline works out each envelope's top-up from payroll. A reconciled payroll deposit triggers it, and each earner (owner and spouse) has a different allocation.
+- **Reconciliation:** amounts only add to or subtract from envelopes once their line is reconciled.
+- Order A (CSV import) → B (envelopes) → C (setup import) → D (splits) confirmed. **CSV import must also work on the phone**, not only the website.
+- The owner's sample bank exports live in `/csv/` (gitignored, along with every `*.csv` outside `web/src/**/fixtures/`). They are real data: test fixtures must be synthetic copies of the format only. Institutions: RCU, ACU, Scotia Visa, RBC Visa, PC Financial.
+- **Transfers:** add a Transfer type in step A (credit card payments, moves between own accounts); transfers never touch envelopes.
+- **Manual entries** typed in the app or website are reconciled straight away; imported rows start unreconciled.
+
+**Step A progress, same day:**
+- Migration `20261212000000_bank_import.sql` is applied to production: transfer kinds, `is_reconciled`, `import_fingerprint`, `transfer_peer_id` and the `import_profiles` table.
+- `import_profiles` was added to the sync streams. **PowerSync has two instances under the `baseline` project: `Production` (the live one) and an empty `Development`.** Always switch the top bar to Production before editing sync streams.
+- The website import is live (Ledger → Import from bank), and the app understands transfers. TestFlight build 18 has the app side.
+- Still to do in step A: importing on the phone.
+
+**Theme fix, same day:** the app's theme setting did nothing until relaunch, because `RootView` applied a non-observable copy of the setting outside `SignedInRoot`'s observable one, and an outer `.preferredColorScheme` wins. Now one `AppearanceState` (`Baseline/Settings/AppearanceState.swift`), owned by `RootView` and shared with `AppEnvironment`, is applied once at the root. TestFlight **build 19**.

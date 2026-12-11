@@ -27,3 +27,4 @@ streams:
       - SELECT * FROM transactions WHERE household_id IN my_households
       - SELECT * FROM budgets WHERE household_id IN my_households
       - SELECT * FROM budget_limits WHERE household_id IN my_households
+      - SELECT * FROM import_profiles WHERE household_id IN my_households

@@ -13,6 +13,10 @@ enum BackendConfig {
 
     static let supabasePublishableKey = "sb_publishable_D5txBcKCMoIAjgv6LOqEVw_kHRg1Mms"
 
+    /// Email sign-in needs a real email sender on the Supabase project; its
+    /// built-in one only reaches the project's own team. Off until one is set up.
+    static let emailSignInEnabled = false
+
     /// The PowerSync instance that streams the ledger down to the device.
     static let powerSyncURL = URL(string: "https://6b16c3b6819a635a44fde0d6.powersync.journeyapps.com")!
 }

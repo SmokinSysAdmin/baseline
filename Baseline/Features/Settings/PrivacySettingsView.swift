@@ -229,7 +229,6 @@ struct PrivacySettingsView: View {
             lockController: PreviewSupport.lockController
         )
     }
-    .modelContainer(PreviewSupport.container)
     .environment(PreviewSupport.environment)
     .preferredColorScheme(.dark)
 }

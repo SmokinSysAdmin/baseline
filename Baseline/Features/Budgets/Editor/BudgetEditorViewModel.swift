@@ -58,7 +58,12 @@ final class BudgetEditorViewModel {
     /// Text for an ``ErrorBanner``: a failed load or a failed save.
     private(set) var errorMessage: String?
 
-    let intent: Intent
+    /// While a save is in flight, so a second tap cannot save twice.
+    private(set) var isSaving = false
+
+    /// Becomes `.edit` once a new budget is created, so a retry after a
+    /// failed limit save updates that budget instead of creating a second one.
+    private(set) var intent: Intent
 
     /// What the amount fields are denominated in — a limit is only comparable to
     /// spend in the same currency.
@@ -241,7 +246,11 @@ final class BudgetEditorViewModel {
     /// leaves the budget saved with the limits that did land, the sheet open and the
     /// reason on ``errorMessage`` — the honest outcome, since the service commits per
     /// call and claiming otherwise would describe a state the store is not in.
-    func save() -> Bool {
+    func save() async -> Bool {
+        guard !isSaving else { return false }
+        isSaving = true
+        defer { isSaving = false }
+
         let errors = validationErrors
         guard errors.isEmpty else {
             errorMessage = ServiceError.validationFailed(errors).message
@@ -251,10 +260,12 @@ final class BudgetEditorViewModel {
         do {
             switch intent {
             case .create:
-                try applyLimits(to: try budgetService.create(draft))
+                let id = try await budgetService.create(draft)
+                intent = .edit(id)
+                try await applyLimits(to: id)
             case .edit(let id):
-                try budgetService.update(id, with: draft)
-                try applyLimits(to: id)
+                try await budgetService.update(id, with: draft)
+                try await applyLimits(to: id)
             }
             errorMessage = nil
             return true
@@ -279,16 +290,16 @@ final class BudgetEditorViewModel {
         Set(seededLimits.compactMap(\.categoryID))
     }
 
-    private func applyLimits(to budgetID: UUID) throws {
+    private func applyLimits(to budgetID: UUID) async throws {
         for categoryID in limitCategoryIDs {
-            try budgetService.setLimit(
+            try await budgetService.setLimit(
                 budgetID: budgetID,
                 categoryID: categoryID,
                 limit: limit(for: categoryID)
             )
         }
         for removed in originalLimitCategoryIDs.subtracting(limitCategoryIDs) {
-            try budgetService.removeLimit(budgetID: budgetID, categoryID: removed)
+            try await budgetService.removeLimit(budgetID: budgetID, categoryID: removed)
         }
     }
 

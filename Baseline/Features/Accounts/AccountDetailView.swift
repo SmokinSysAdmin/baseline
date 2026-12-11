@@ -55,8 +55,10 @@ struct AccountDetailView: View {
             content
         }
         .navigationTitle(account?.name ?? "Account")
-        .task { load() }
-        .sheet(isPresented: $isPresentingEditor, onDismiss: { load() }) {
+        // Re-resolved whenever the ledger changes, here or on another phone.
+        .onChange(of: appEnvironment.ledger.accounts, initial: true) { load() }
+        .onChange(of: appEnvironment.ledger.transactions) { load() }
+        .sheet(isPresented: $isPresentingEditor) {
             if let account {
                 AccountEditorView(environment: appEnvironment, existing: account)
             }
@@ -196,9 +198,7 @@ struct AccountDetailView: View {
 
     // MARK: - Data
 
-    /// Re-resolves the account and re-folds its balance. Called on appearance and
-    /// again whenever the editor closes, since an edit can change every figure on
-    /// this screen.
+    /// Re-resolves the account and re-folds its balance from the ledger store.
     private func load() {
         do {
             let resolved = try appEnvironment.accounts.byID(accountID)
@@ -232,7 +232,6 @@ struct AccountDetailView: View {
     NavigationStack {
         AccountDetailView(accountID: PreviewSupport.everydayAccountID)
     }
-    .modelContainer(PreviewSupport.container)
     .environment(PreviewSupport.environment)
     .environment(PreviewSupport.router)
     .preferredColorScheme(.dark)

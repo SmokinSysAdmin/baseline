@@ -1,0 +1,5 @@
+﻿Filter,Date,Description,Sub-description,Status,Type of Transaction,Amount,Associated card number
+"Current and last statement period","2026-12-04","payment - thank you - abc","U","posted","Credit","-413.03","************0000"
+"","2026-11-30","sample warehouse ca       ","800-000-0000 On","posted","Debit","31.49","************0000"
+"","2026-11-30","sample warehouse ca       ","800-000-0000 On","posted","Debit","31.49","************0000"
+"","2026-12-05","coffee shop","Town Mb","pending","Debit","4.25","************0000"

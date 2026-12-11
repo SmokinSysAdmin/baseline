@@ -5,7 +5,7 @@ import SwiftUI
 ///
 /// ## Why this form has no view model and the account editor does
 /// A view model earns its place when state has to be kept *consistent* — the
-/// account editor reconciles a digit buffer, a sign flag and a signed `Money`, and
+/// account editor reconciles a typed balance, a sign flag and a signed `Money`, and
 /// that logic is worth having somewhere testable. A category is four independent
 /// values and one validator call; wrapping it in an `@Observable` class would add a
 /// file and a construction ceremony without moving a decision out of the view. The
@@ -33,6 +33,9 @@ struct CategoryEditorView: View {
     @State private var symbolName: String
     @State private var colorHex: String
     @State private var errorMessage: String?
+
+    /// While a save is in flight, so a second tap cannot save twice.
+    @State private var isSaving = false
     @State private var isPresentingSymbolPicker = false
 
     /// Only the category service is kept from `environment`. `existing` is the
@@ -68,8 +71,8 @@ struct CategoryEditorView: View {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { attemptSave() }
-                        .disabled(!canSave)
+                    Button("Save") { Task { await attemptSave() } }
+                        .disabled(!canSave || isSaving)
                 }
             }
             .sheet(isPresented: $isPresentingSymbolPicker) {
@@ -264,18 +267,21 @@ struct CategoryEditorView: View {
     /// Validates, writes through the service, and closes — or stays open with the
     /// reason on the banner. Nothing is written until this runs, which is why
     /// Cancel needs no confirmation.
-    private func attemptSave() {
+    private func attemptSave() async {
+        guard !isSaving else { return }
         let errors = validationErrors
         guard errors.isEmpty else {
             errorMessage = ServiceError.validationFailed(errors).message
             return
         }
 
+        isSaving = true
+        defer { isSaving = false }
         do {
             if let existing {
-                try categoryService.update(existing.id, with: draft)
+                try await categoryService.update(existing.id, with: draft)
             } else {
-                try categoryService.create(draft)
+                try await categoryService.create(draft)
             }
             dismiss()
         } catch let serviceError as ServiceError {
