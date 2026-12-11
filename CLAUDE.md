@@ -455,3 +455,11 @@ Stage 3 grew. Besides CSV transaction import, the owner wants: bulk categorising
 - **Categories:** a CSV transaction import may only use existing categories. The setup import may create categories.
 - **No category suggestions yet:** categories are set by hand (bulk select helps).
 - Plan first and wait for the owner's go-ahead before code.
+
+**Further decisions, same day:**
+- Envelopes **replace** the monthly-limit budgets.
+- An overspent envelope's negative balance **carries over** until covered.
+- Baseline works out each envelope's top-up from payroll. A reconciled payroll deposit triggers it, and each earner (owner and spouse) has a different allocation.
+- **Reconciliation:** amounts only add to or subtract from envelopes once their line is reconciled.
+- Order A (CSV import) → B (envelopes) → C (setup import) → D (splits) confirmed. **CSV import must also work on the phone**, not only the website.
+- The owner's sample bank exports live in `/csv/` (gitignored, along with every `*.csv` outside `web/src/**/fixtures/`). They are real data: test fixtures must be synthetic copies of the format only. Institutions: RCU, ACU, Scotia Visa, RBC Visa, PC Financial.
