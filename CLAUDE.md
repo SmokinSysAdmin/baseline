@@ -471,3 +471,5 @@ Stage 3 grew. Besides CSV transaction import, the owner wants: bulk categorising
 - `import_profiles` was added to the sync streams. **PowerSync has two instances under the `baseline` project: `Production` (the live one) and an empty `Development`.** Always switch the top bar to Production before editing sync streams.
 - The website import is live (Ledger → Import from bank), and the app understands transfers. TestFlight build 18 has the app side.
 - Still to do in step A: importing on the phone.
+
+**Theme fix, same day:** the app's theme setting did nothing until relaunch, because `RootView` applied a non-observable copy of the setting outside `SignedInRoot`'s observable one, and an outer `.preferredColorScheme` wins. Now one `AppearanceState` (`Baseline/Settings/AppearanceState.swift`), owned by `RootView` and shared with `AppEnvironment`, is applied once at the root. TestFlight **build 19**.
