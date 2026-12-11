@@ -21,8 +21,9 @@ struct TransactionService {
             try tx.execute(
                 """
                 INSERT INTO transactions (id, household_id, amount_minor_units, kind, date, note, payee,
-                    currency_code, origin_rule_id, occurrence_key, account_id, category_id, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, '', ?, ?, ?, ?)
+                    currency_code, origin_rule_id, occurrence_key, account_id, category_id, is_reconciled,
+                    created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, '', ?, ?, 1, ?, ?)
                 """,
                 [id.ledgerText, tx.household, draft.amount.magnitude.minorUnits, draft.kind.rawValue,
                  LedgerDateCoding.string(from: draft.date), draft.note, draft.payee, currency,

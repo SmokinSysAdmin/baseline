@@ -76,6 +76,21 @@ enum LedgerSchema {
         .text("occurrence_key"),
         .text("account_id"),
         .text("category_id"),
+        // Imports start unreconciled; manual entries are reconciled at once.
+        .integer("is_reconciled"),
+        .text("import_fingerprint"),
+        .text("transfer_peer_id"),
+        .text("created_at"),
+        .text("updated_at"),
+    ])
+
+    /// How to read a bank's CSV file, saved per household. `mapping` is JSON.
+    static let importProfiles = Table(name: "import_profiles", columns: [
+        .text("household_id"),
+        .text("name"),
+        .text("header_signature"),
+        .text("mapping"),
+        .text("account_id"),
         .text("created_at"),
         .text("updated_at"),
     ])
@@ -117,6 +132,7 @@ enum LedgerSchema {
     ], localOnly: true)
 
     static let schema = Schema(tables: [
-        households, accounts, categories, recurringRules, transactions, budgets, budgetLimits, uploadRejections,
+        households, accounts, categories, recurringRules, transactions, budgets, budgetLimits, importProfiles,
+        uploadRejections,
     ])
 }

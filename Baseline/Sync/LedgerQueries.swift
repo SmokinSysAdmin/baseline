@@ -55,6 +55,10 @@ enum LedgerQueries {
 
     // MARK: - Transactions
 
+    /// What a transfer shows where a category would be.
+    static let transferName = "Transfer"
+    static let transferSymbolName = "arrow.left.arrow.right"
+
     /// Joined so each row carries its account and category names, which is
     /// what every list in the app displays.
     static let transactionsSQL = """
@@ -71,21 +75,26 @@ enum LedgerQueries {
 
     @Sendable
     static func transaction(_ row: SqlCursor) throws -> TransactionSnapshot {
-        TransactionSnapshot(
+        let kind = TransactionKind(rawValue: try row.getString(name: "kind")) ?? .expense
+        // A transfer has no category by design; label it as what it is rather
+        // than as "Uncategorized", which would read as something to fix.
+        let uncategorized = kind.isTransfer
+            ? (name: transferName, symbol: transferSymbolName, color: CategoryMapper.uncategorizedColorHex)
+            : (name: CategoryMapper.uncategorizedName, symbol: CategoryMapper.uncategorizedSymbolName,
+               color: CategoryMapper.uncategorizedColorHex)
+        return TransactionSnapshot(
             id: try row.uuid("id"),
             amount: Money(minorUnits: try row.getInt(name: "amount_minor_units")),
-            kind: TransactionKind(rawValue: try row.getString(name: "kind")) ?? .expense,
+            kind: kind,
             date: try row.date("date"),
             note: try row.getStringOptional(name: "note") ?? "",
             payee: try row.getStringOptional(name: "payee") ?? "",
             accountID: try row.optionalUUID("account_id"),
             accountName: try row.getStringOptional(name: "account_name") ?? AccountMapper.unassignedAccountName,
             categoryID: try row.optionalUUID("category_id"),
-            categoryName: try row.getStringOptional(name: "category_name") ?? CategoryMapper.uncategorizedName,
-            categorySymbolName: try row.getStringOptional(name: "category_symbol_name")
-                ?? CategoryMapper.uncategorizedSymbolName,
-            categoryColorHex: try row.getStringOptional(name: "category_color_hex")
-                ?? CategoryMapper.uncategorizedColorHex,
+            categoryName: try row.getStringOptional(name: "category_name") ?? uncategorized.name,
+            categorySymbolName: try row.getStringOptional(name: "category_symbol_name") ?? uncategorized.symbol,
+            categoryColorHex: try row.getStringOptional(name: "category_color_hex") ?? uncategorized.color,
             currencyCode: try row.getString(name: "currency_code"),
             originRuleID: try row.optionalUUID("origin_rule_id")
         )

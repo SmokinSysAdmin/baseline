@@ -79,7 +79,12 @@ struct TransactionDraftValidator {
             errors.append(.missingAccount)
         }
 
-        if draft.categoryID == nil {
+        if draft.kind.isTransfer {
+            // The server refuses a transfer with a category.
+            if draft.categoryID != nil {
+                errors.append(.categoryKindMismatch)
+            }
+        } else if draft.categoryID == nil {
             errors.append(.missingCategory)
         }
 

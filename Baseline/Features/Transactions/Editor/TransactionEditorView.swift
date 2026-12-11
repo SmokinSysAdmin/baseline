@@ -66,6 +66,9 @@ struct TransactionEditorView: View {
 
                     amountCard
                     directionSelector
+                    if viewModel.kind.isTransfer {
+                        transferDirectionSelector
+                    }
                     detailsCard
                 }
                 .padding(.horizontal, Spacing.screenMargin)
@@ -109,14 +112,14 @@ struct TransactionEditorView: View {
     private var amountCard: some View {
         SurfaceCard {
             VStack(alignment: .leading, spacing: Spacing.xs) {
-                Text(viewModel.kind == .expense ? "Money out" : "Money in")
+                Text(viewModel.kind.sign < 0 ? "Money out" : "Money in")
                     .font(Typography.caption)
                     .foregroundStyle(Palette.textTertiary)
 
                 AmountField(
                     text: $viewModel.amountText,
                     currencyCode: viewModel.currencyCode,
-                    accessibilityLabel: viewModel.kind == .expense ? "Amount out" : "Amount in",
+                    accessibilityLabel: viewModel.kind.sign < 0 ? "Amount out" : "Amount in",
                     size: .display,
                     tint: LedgerStyle.tone(for: viewModel.kind).color,
                     focusOnAppear: !viewModel.isEditingExistingEntry
@@ -130,7 +133,25 @@ struct TransactionEditorView: View {
     // MARK: - Direction
 
     private var directionSelector: some View {
-        ScopeSelector(titles: ["Expense", "Income"], selectedIndex: kindIndex)
+        ScopeSelector(titles: ["Expense", "Income", "Transfer"], selectedIndex: kindIndex)
+    }
+
+    /// A transfer moves money between two of the household's own accounts, so
+    /// it needs a direction relative to the account chosen below, not a category.
+    private var transferDirectionSelector: some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            ScopeSelector(titles: ["Out of this account", "Into this account"], selectedIndex: transferIndex)
+            Text("A transfer moves money between your own accounts, like paying a credit card. It is not spending or income, so it has no category.")
+                .font(Typography.caption)
+                .foregroundStyle(Palette.textTertiary)
+        }
+    }
+
+    private var transferIndex: Binding<Int> {
+        Binding(
+            get: { viewModel.kind == .transferIn ? 1 : 0 },
+            set: { viewModel.kind = $0 == 1 ? .transferIn : .transferOut }
+        )
     }
 
     /// `ScopeSelector` is index-based so the design system never has to know what
@@ -139,8 +160,20 @@ struct TransactionEditorView: View {
     /// now-disallowed category from surviving a flip.
     private var kindIndex: Binding<Int> {
         Binding(
-            get: { viewModel.kind == .expense ? 0 : 1 },
-            set: { viewModel.kind = $0 == 0 ? .expense : .income }
+            get: {
+                switch viewModel.kind {
+                case .expense: return 0
+                case .income: return 1
+                case .transferIn, .transferOut: return 2
+                }
+            },
+            set: { index in
+                switch index {
+                case 0: viewModel.kind = .expense
+                case 1: viewModel.kind = .income
+                default: if !viewModel.kind.isTransfer { viewModel.kind = .transferOut }
+                }
+            }
         )
     }
 
@@ -149,8 +182,10 @@ struct TransactionEditorView: View {
     private var detailsCard: some View {
         SurfaceCard {
             VStack(alignment: .leading, spacing: Spacing.l) {
-                categoryRow
-                divider
+                if !viewModel.kind.isTransfer {
+                    categoryRow
+                    divider
+                }
                 accountRow
                 divider
                 dateRow
