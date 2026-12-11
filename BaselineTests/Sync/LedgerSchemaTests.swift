@@ -25,7 +25,7 @@ final class LedgerSchemaTests: XCTestCase {
         let names = Set(LedgerSchema.schema.tables.map(\.name))
         XCTAssertEqual(names, [
             "households", "accounts", "categories", "recurring_rules",
-            "transactions", "budgets", "budget_limits", "upload_rejections",
+            "transactions", "budgets", "budget_limits", "import_profiles", "upload_rejections",
         ])
     }
 
