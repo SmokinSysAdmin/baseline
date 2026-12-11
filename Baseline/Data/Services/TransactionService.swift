@@ -49,7 +49,7 @@ struct TransactionService {
                 """,
                 [draft.amount.magnitude.minorUnits, draft.kind.rawValue, LedgerDateCoding.string(from: draft.date),
                  draft.note, draft.payee, draft.accountID?.ledgerText, draft.categoryID?.ledgerText,
-                 LedgerDateCoding.string(from: now), draft.kind.isTransfer, id.ledgerText, tx.household]
+                 LedgerDateCoding.string(from: now), draft.kind.isTransfer ? 1 : 0, id.ledgerText, tx.household]
             )
             if let accountID = draft.accountID {
                 try tx.execute(
