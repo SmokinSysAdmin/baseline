@@ -463,3 +463,5 @@ Stage 3 grew. Besides CSV transaction import, the owner wants: bulk categorising
 - **Reconciliation:** amounts only add to or subtract from envelopes once their line is reconciled.
 - Order A (CSV import) → B (envelopes) → C (setup import) → D (splits) confirmed. **CSV import must also work on the phone**, not only the website.
 - The owner's sample bank exports live in `/csv/` (gitignored, along with every `*.csv` outside `web/src/**/fixtures/`). They are real data: test fixtures must be synthetic copies of the format only. Institutions: RCU, ACU, Scotia Visa, RBC Visa, PC Financial.
+- **Transfers:** add a Transfer type in step A (credit card payments, moves between own accounts); transfers never touch envelopes.
+- **Manual entries** typed in the app or website are reconciled straight away; imported rows start unreconciled.
