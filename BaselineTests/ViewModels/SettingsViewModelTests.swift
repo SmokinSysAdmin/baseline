@@ -331,6 +331,34 @@ final class SettingsViewModelTests: XCTestCase {
         )
     }
 
+    func testTheThemeControlChangesTheSchemeTheRootApplies() throws {
+        let database = PowerSyncDatabase(schema: LedgerSchema.schema, dbFilename: ":memory:")
+        let household = UUID()
+        let ledger = LedgerContext(
+            database: database,
+            householdID: household,
+            userID: UUID(),
+            store: LedgerStore(database: database, householdID: household)
+        )
+        let store = InMemorySettingsStore(appearance: .dark)
+        let rootState = AppearanceState(settings: store)
+        let environment = AppEnvironment(
+            ledger: ledger,
+            session: nil,
+            settings: store,
+            appearanceState: rootState,
+            authenticator: StubAuthenticator()
+        )
+
+        environment.appearance = .light
+
+        XCTAssertEqual(
+            rootState.appearance, .light,
+            "the root applies this value; if Settings writes a different copy the theme never changes on screen"
+        )
+        XCTAssertEqual(store.appearance, .light)
+    }
+
     func testTheBalancesHiddenMirrorIsSeededFromTheStoreAtInit() throws {
         let fixture = try makeEnvironmentFixture(balancesHidden: true)
 

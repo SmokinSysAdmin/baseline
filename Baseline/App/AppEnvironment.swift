@@ -117,14 +117,12 @@ final class AppEnvironment {
     /// `settings.appearance` directly; writing it here keeps the observable
     /// mirror and the persisted value in step.
     var appearance: AppAppearance {
-        get { appearanceMirror }
-        set {
-            appearanceMirror = newValue
-            settings.appearance = newValue
-        }
+        get { appearanceState.appearance }
+        set { appearanceState.appearance = newValue }
     }
 
-    private var appearanceMirror: AppAppearance
+    /// Shared with ``RootView``, which applies the scheme; see ``AppearanceState``.
+    private let appearanceState: AppearanceState
 
     /// Assembles everything for one household.
     ///
@@ -140,6 +138,7 @@ final class AppEnvironment {
         ledger: LedgerContext,
         session: AppSession?,
         settings: any SettingsStore,
+        appearanceState: AppearanceState? = nil,
         authenticator: any BiometricAuthenticating
     ) {
         self.ledger = ledger.store
@@ -148,7 +147,7 @@ final class AppEnvironment {
         self.settings = settings
         self.authenticator = authenticator
         self.balancesHiddenMirror = settings.balancesHidden
-        self.appearanceMirror = settings.appearance
+        self.appearanceState = appearanceState ?? AppearanceState(settings: settings)
 
         self.accounts = StoreAccountRepository(store: ledger.store)
         self.categories = StoreCategoryRepository(store: ledger.store)

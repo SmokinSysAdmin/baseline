@@ -14,6 +14,7 @@ struct RootView: View {
     private let lockController: AppLockController
     private let settings: any SettingsStore
     private let authenticator: any BiometricAuthenticating
+    @State private var appearanceState: AppearanceState
 
     /// Dependencies are passed in rather than read from the environment, so a
     /// missing injection is a compile error instead of a runtime trap.
@@ -29,6 +30,7 @@ struct RootView: View {
         self.lockController = lockController
         self.settings = settings
         self.authenticator = authenticator
+        _appearanceState = State(initialValue: AppearanceState(settings: settings))
     }
 
     var body: some View {
@@ -36,9 +38,10 @@ struct RootView: View {
             content
         }
         // Outside the gate so the lock screen itself is drawn in the user's
-        // scheme. While signed in, ``SignedInRoot`` applies the observable
-        // mirror on `AppEnvironment`, which wins over this.
-        .preferredColorScheme(settings.appearance.preferredColorScheme)
+        // scheme. This is the only place the scheme is applied: an outer
+        // `.preferredColorScheme` overrides inner ones, so a second copy lower
+        // down would be ignored. `AppEnvironment` writes the same state.
+        .preferredColorScheme(appearanceState.appearance.preferredColorScheme)
         .task {
             session.start()
             // Also called from `AppLockGate`'s own `.task`; `bootstrap()` is
@@ -68,6 +71,7 @@ struct RootView: View {
                 router: router,
                 lockController: lockController,
                 settings: settings,
+                appearanceState: appearanceState,
                 authenticator: authenticator
             )
             // A different household, or an erased one, is a different
@@ -112,6 +116,7 @@ private struct SignedInRoot: View {
         router: AppRouter,
         lockController: AppLockController,
         settings: any SettingsStore,
+        appearanceState: AppearanceState,
         authenticator: any BiometricAuthenticating
     ) {
         self.router = router
@@ -122,6 +127,7 @@ private struct SignedInRoot: View {
             ledger: ledger,
             session: session,
             settings: settings,
+            appearanceState: appearanceState,
             authenticator: authenticator
         ))
     }
@@ -153,7 +159,6 @@ private struct SignedInRoot: View {
         }
         .environment(appEnvironment)
         .environment(tour)
-        .preferredColorScheme(appEnvironment.appearance.preferredColorScheme)
         .task {
             await checkFirstRun()
         }
