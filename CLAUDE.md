@@ -465,3 +465,9 @@ Stage 3 grew. Besides CSV transaction import, the owner wants: bulk categorising
 - The owner's sample bank exports live in `/csv/` (gitignored, along with every `*.csv` outside `web/src/**/fixtures/`). They are real data: test fixtures must be synthetic copies of the format only. Institutions: RCU, ACU, Scotia Visa, RBC Visa, PC Financial.
 - **Transfers:** add a Transfer type in step A (credit card payments, moves between own accounts); transfers never touch envelopes.
 - **Manual entries** typed in the app or website are reconciled straight away; imported rows start unreconciled.
+
+**Step A progress, same day:**
+- Migration `20261212000000_bank_import.sql` is applied to production: transfer kinds, `is_reconciled`, `import_fingerprint`, `transfer_peer_id` and the `import_profiles` table.
+- `import_profiles` was added to the sync streams. **PowerSync has two instances under the `baseline` project: `Production` (the live one) and an empty `Development`.** Always switch the top bar to Production before editing sync streams.
+- The website import is live (Ledger → Import from bank), and the app understands transfers. TestFlight build 18 has the app side.
+- Still to do in step A: importing on the phone.
