@@ -443,3 +443,15 @@ The owner reports all of the following done:
 - `baseline_icon.png` deleted; the working tree is clean.
 
 **Next:** stage 3, CSV import on the website.
+
+---
+
+## Owner decisions — 2026-12-11: stage 3 scope
+
+Stage 3 grew. Besides CSV transaction import, the owner wants: bulk categorising on the import review screen, a one-time setup import (accounts, categories, opening category balances) from a downloadable template, and split transactions. The owner will supply sample CSVs from 5 institutions; don't build the parser against guessed formats.
+
+- **Budgeting model: zero-based envelopes with carry-over.** This is new and replaces the "monthly limit" idea at the core. Every dollar of income gets a job; a category's remaining balance carries over from month to month. The owner's spreadsheet splits each expense by each partner's share of household income, paid per biweekly paycheque (e.g. $100/month × 60% ÷ 2 per pay). "Opening category balance" means the money already sitting in each envelope at migration time.
+- **Setup import lock:** a household may use the bulk setup import once, even after finishing first-run setup, as long as it never used it before. After one use it is locked (server-enforced). **Erase household data unlocks it.**
+- **Categories:** a CSV transaction import may only use existing categories. The setup import may create categories.
+- **No category suggestions yet:** categories are set by hand (bulk select helps).
+- Plan first and wait for the owner's go-ahead before code.
