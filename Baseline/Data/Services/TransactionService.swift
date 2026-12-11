@@ -43,12 +43,13 @@ struct TransactionService {
             try tx.execute(
                 """
                 UPDATE transactions SET amount_minor_units = ?, kind = ?, date = ?, note = ?, payee = ?,
-                    account_id = ?, category_id = ?, updated_at = ?
+                    account_id = ?, category_id = ?, updated_at = ?,
+                    transfer_peer_id = CASE WHEN ? THEN transfer_peer_id ELSE NULL END
                 WHERE id = ? AND household_id = ?
                 """,
                 [draft.amount.magnitude.minorUnits, draft.kind.rawValue, LedgerDateCoding.string(from: draft.date),
                  draft.note, draft.payee, draft.accountID?.ledgerText, draft.categoryID?.ledgerText,
-                 LedgerDateCoding.string(from: now), id.ledgerText, tx.household]
+                 LedgerDateCoding.string(from: now), draft.kind.isTransfer, id.ledgerText, tx.household]
             )
             if let accountID = draft.accountID {
                 try tx.execute(

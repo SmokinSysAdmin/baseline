@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase'
 import { planPostings } from '../domain/posting'
 import { nextDueDate } from '../domain/recurrence'
 import type { Account } from '../domain/types'
+import { isTransfer } from '../domain/types'
 import {
   messagesFor, validateAccount, validateBudget, validateCategory, validateRecurring, validateTransaction,
   type AccountDraft, type BudgetDraft, type CategoryDraft, type RecurringDraft, type TransactionDraft,
@@ -70,6 +71,7 @@ export async function updateTransaction(h: string, ledger: Ledger, id: string, d
   await run(supabase.from('transactions').update({
     amount_minor_units: d.amount, kind: d.kind, date: d.date.toISOString(), note: d.note, payee: d.payee,
     account_id: d.accountID, category_id: d.categoryID,
+    ...(isTransfer(d.kind) ? {} : { transfer_peer_id: null }),
     ...(d.accountID ? { currency_code: currencyOf(ledger, d.accountID) } : {}),
   }).eq('id', id).eq('household_id', h))
 }

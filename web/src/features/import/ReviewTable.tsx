@@ -42,17 +42,22 @@ export function ReviewTable({ rows, onChange, categories, currency }: {
     setSelected(allTicked ? new Set() : new Set(visibleSelectable))
   }
 
+  // Bulk actions only touch ticked lines that are on screen, and clear the
+  // ticks afterwards, so a line hidden by the filter is never changed unseen.
+  const ticked = () => new Set(visibleSelectable.filter((f) => selected.has(f)))
+  const finish = (next: ReviewLine[]) => { onChange(next); setSelected(new Set()); setAnchor(null) }
+
   function bulk(choice: string) {
     if (!choice) return
     if (choice === TRANSFER) {
-      onChange(applyTransfer(rows, selected, true))
+      finish(applyTransfer(rows, ticked(), true))
       setNotice(null)
       return
     }
     const category = categories.find((c) => c.id === choice)
     if (!category) return
-    const result = applyCategory(rows, selected, category)
-    onChange(result.rows)
+    const result = applyCategory(rows, ticked(), category)
+    finish(result.rows)
     setNotice(result.notApplied
       ? `${result.notApplied} ticked ${result.notApplied === 1 ? 'line is' : 'lines are'} money ${category.kind === 'income' ? 'out' : 'in'}, so ${category.name} was not applied to ${result.notApplied === 1 ? 'it' : 'them'}.`
       : null)
@@ -61,15 +66,15 @@ export function ReviewTable({ rows, onChange, categories, currency }: {
   return (
     <div className="stack">
       <div className="toolbar card">
-        <span><strong>{selected.size}</strong> ticked <span className="muted small">(shift-click to tick a range)</span></span>
+        <span><strong>{ticked().size}</strong> ticked <span className="muted small">(shift-click to tick a range)</span></span>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-          <select aria-label="Set category for ticked lines" value="" disabled={selected.size === 0} onChange={(e) => bulk(e.target.value)}>
+          <select aria-label="Set category for ticked lines" value="" disabled={ticked().size === 0} onChange={(e) => bulk(e.target.value)}>
             <option value="">Set category…</option>
             <option value={TRANSFER}>Transfer (between my accounts)</option>
             {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
-          <button className="btn quiet" disabled={selected.size === 0} onClick={() => onChange(applyInclude(rows, selected, false))}>Leave out</button>
-          <button className="btn quiet" disabled={selected.size === 0} onClick={() => onChange(applyInclude(rows, selected, true))}>Include</button>
+          <button className="btn quiet" disabled={ticked().size === 0} onClick={() => finish(applyInclude(rows, ticked(), false))}>Leave out</button>
+          <button className="btn quiet" disabled={ticked().size === 0} onClick={() => finish(applyInclude(rows, ticked(), true))}>Include</button>
           <label className="check small">
             <input type="checkbox" checked={onlyUnsorted} onChange={(e) => setOnlyUnsorted(e.target.checked)} />
             Only lines with no category

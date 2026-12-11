@@ -39,7 +39,8 @@ function recognise(rows: string[][], profiles: readonly ImportProfile[]): Layout
 export function ImportPage() {
   const { household, ledger } = useHousehold()
   const { busy, error, setError, run } = useAction()
-  const [profiles, setProfiles] = useState<ImportProfile[]>([])
+  const [profiles, setProfiles] = useState<ImportProfile[] | null>(null)
+  const [inputKey, setInputKey] = useState(0)
   const [file, setFile] = useState<LoadedFile | null>(null)
   const [layout, setLayout] = useState<Layout | null>(null)
   const [editingLayout, setEditingLayout] = useState(false)
@@ -64,11 +65,11 @@ export function ImportPage() {
     try {
       const rows = readCSV(await chosen.text())
       if (rows.length === 0) return setError('This file has no lines in it.')
-      const found = recognise(rows, profiles)
+      const found = recognise(rows, profiles ?? [])
       setFile({ name: chosen.name, rows })
       setLayout(found ?? { mapping: BLANK_MAPPING, bankName: '', source: 'manual' })
       setEditingLayout(!found || found.source === 'guess')
-      const remembered = profiles.find((p) => p.id === found?.profileID)?.accountID
+      const remembered = profiles?.find((p) => p.id === found?.profileID)?.accountID
       if (remembered && accounts.some((a) => a.id === remembered)) setAccountID(remembered)
     } catch (e) {
       setError(e instanceof CSVError ? e.message : "This file couldn't be read as a CSV file.")
@@ -97,14 +98,19 @@ export function ImportPage() {
     })
     let saved = 0
     await run(async () => {
-      // The layout first: if it cannot be saved, nothing is imported, rather
-      // than an import that succeeded being reported as an error.
-      await saveProfile(household.id, {
-        id: layout.profileID, name: layout.bankName || file.name.replace(/\.csv$/i, ''),
-        headerSignature: headerSignature(file.rows, layout.mapping.hasHeader), mapping: layout.mapping, accountID: account.id,
-      })
       saved = await saveImport(rows)
-    }, () => { setDone(saved); setReview(null); setFile(null); setLayout(null) })
+      // Remembering the layout is a convenience: failing to save it must not
+      // report an import that succeeded as an error.
+      try {
+        await saveProfile(household.id, {
+          id: layout.profileID, name: layout.bankName || file.name.replace(/\.csv$/i, ''),
+          headerSignature: headerSignature(file.rows, layout.mapping.hasHeader), mapping: layout.mapping, accountID: account.id,
+        })
+        setProfiles(await loadProfiles(household.id))
+      } catch {
+        // The next file from this bank will simply be recognised again.
+      }
+    }, () => { setDone(saved); setReview(null); setFile(null); setLayout(null); setInputKey((k) => k + 1) })
   }
 
   return (
@@ -121,7 +127,8 @@ export function ImportPage() {
       <section className="card stack">
         <div className="row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <Field label="CSV file from your bank" hint="Read on this computer. Only the lines you import are saved.">
-            <input type="file" accept=".csv,text/csv" onChange={(e) => choose(e.target.files?.[0])} />
+            <input key={inputKey} type="file" accept=".csv,text/csv" disabled={profiles === null}
+              onChange={(e) => choose(e.target.files?.[0])} />
           </Field>
           <Field label="Into account">
             <select value={accountID} onChange={(e) => { setAccountID(e.target.value); setReview(null) }} aria-required>
@@ -131,6 +138,10 @@ export function ImportPage() {
           </Field>
         </div>
 
+        <p className="muted small">
+          A line counts as already imported when this account has one with the same date, amount and description.
+          Two identical lines on the same day are told apart only within one file.
+        </p>
         {file && layout && (
           <>
             <p>

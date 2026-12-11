@@ -38,25 +38,32 @@ export async function loadProfiles(householdID: string): Promise<ImportProfile[]
 /** Remembers how to read this bank's file and which account it went into. */
 export async function saveProfile(householdID: string, p: Omit<ImportProfile, 'id'> & { id?: string }): Promise<void> {
   await run(supabase.from('import_profiles').upsert({
-    id: p.id ?? crypto.randomUUID(), household_id: householdID, name: p.name.slice(0, 80),
+    id: p.id ?? crypto.randomUUID(), household_id: householdID, name: p.name.trim().slice(0, 80) || 'Bank file',
     header_signature: p.headerSignature, mapping: p.mapping, account_id: p.accountID,
   }, { onConflict: 'household_id,header_signature' }))
 }
 
 /**
  * Inserts the lines. Each batch is one statement, so it is saved completely
- * or not at all. Batches are independent, but a batch that failed can simply
- * be imported again: lines already saved are recognised by their fingerprint
- * and skipped.
+ * or not at all. Before each batch the server is asked which of its lines
+ * are already saved (an earlier attempt that failed part-way, or another
+ * device importing the same file), and those are left out, so pressing
+ * Import again after a failure always works. Batches stay small enough for
+ * the fingerprints to fit in one request URL.
  */
-export const IMPORT_BATCH = 500
+export const IMPORT_BATCH = 100
 
 export async function saveImport(rows: readonly ImportRow[]): Promise<number> {
   let saved = 0
   for (let i = 0; i < rows.length; i += IMPORT_BATCH) {
     const batch = rows.slice(i, i + IMPORT_BATCH)
-    await run(supabase.from('transactions').insert(batch))
-    saved += batch.length
+    const present = await run(supabase.from('transactions').select('import_fingerprint')
+      .eq('household_id', batch[0].household_id).eq('account_id', batch[0].account_id)
+      .in('import_fingerprint', batch.map((r) => r.import_fingerprint)))
+    const already = new Set((present as { import_fingerprint: string }[]).map((r) => r.import_fingerprint))
+    const fresh = batch.filter((r) => !already.has(r.import_fingerprint))
+    if (fresh.length) await run(supabase.from('transactions').insert(fresh))
+    saved += fresh.length
   }
   return saved
 }

@@ -86,8 +86,18 @@ export function detectPreset(rows: string[][]): BankPreset | null {
   return dateFormat === preset.mapping.dateFormat ? preset : { ...preset, mapping: { ...preset.mapping, dateFormat } }
 }
 
-const find = (headers: string[], words: string[]): number =>
-  headers.findIndex((h) => words.some((w) => h === w || h.includes(w)))
+/** The column whose name is one of `words`, else the first that contains one, trying the words in order. */
+function find(headers: string[], words: string[]): number {
+  for (const w of words) {
+    const exact = headers.indexOf(w)
+    if (exact >= 0) return exact
+  }
+  for (const w of words) {
+    const partial = headers.findIndex((h) => h.includes(w))
+    if (partial >= 0) return partial
+  }
+  return -1
+}
 
 /**
  * The date format that reads every sampled value: `preferred` if it does,
@@ -114,7 +124,7 @@ export function guessMapping(rows: string[][]): ImportMapping | null {
   const description = find(headers, ['description', 'payee', 'merchant', 'details', 'memo', 'name'])
   const debit = find(headers, ['debit', 'withdrawal', 'money out', 'paid out'])
   const credit = find(headers, ['credit', 'deposit', 'money in', 'paid in'])
-  const amount = find(headers, ['amount', 'cad'])
+  const amount = find(headers, ['amount', 'cad$', 'cad'])
   const balance = find(headers, ['balance'])
   if (date < 0 || description < 0) return null
   const dateFormat = guessDateFormat(rows.slice(1).map((r) => r[date] ?? ''))

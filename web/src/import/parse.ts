@@ -159,7 +159,7 @@ export async function parseRows(rows: string[][], mapping: ImportMapping): Promi
       continue
     }
     if (amount === 0) {
-      skipped.push({ row, reason: 'The amount is zero.' })
+      skipped.push({ row, reason: 'No amount in this account\'s columns (zero, or only in another currency).' })
       continue
     }
     const description = cleanDescription(mapping.description.map((c) => cells[c]).filter((t) => t.trim()).join(' '))
