@@ -6,6 +6,8 @@
 
 export const MAX_FILE_BYTES = 5 * 1024 * 1024
 export const MAX_ROWS = 20_000
+/** Matches the highest column a saved layout may name (mapping.ts). */
+export const MAX_COLUMNS = 100
 
 export class CSVError extends Error {}
 
@@ -19,6 +21,7 @@ export function readCSV(text: string): string[][] {
   let i = 0
 
   const endField = () => {
+    if (row.length >= MAX_COLUMNS) throw new CSVError(`A row in this file has more than ${MAX_COLUMNS} columns.`)
     row.push(field)
     field = ''
   }

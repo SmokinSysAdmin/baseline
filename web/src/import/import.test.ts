@@ -30,6 +30,9 @@ describe('readCSV', () => {
   it('drops a byte-order mark and rows of empty cells', () => {
     expect(readCSV('﻿a,b\n,,\n , \nc,d\n')).toEqual([['a', 'b'], ['c', 'd']])
   })
+  it('refuses a row with more than 100 columns', () => {
+    expect(() => readCSV(','.repeat(150))).toThrow(CSVError)
+  })
   it('refuses an unterminated quote', () => {
     expect(() => readCSV('a,"b\n')).toThrow(CSVError)
   })

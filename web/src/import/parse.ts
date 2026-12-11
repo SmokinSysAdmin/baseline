@@ -116,8 +116,11 @@ export async function sha256Hex(text: string): Promise<string> {
 /** Identifies a file's layout: its header row, or for a file without one its column count. */
 export function headerSignature(rows: string[][], hasHeader: boolean): string {
   if (!hasHeader) return `columns:${rows[0]?.length ?? 0}`
-  return (rows[0] ?? []).map((cell) => cleanDescription(cell).toLowerCase()).join('|')
+  return (rows[0] ?? []).map((cell) => cleanDescription(cell).toLowerCase()).join('|').slice(0, MAX_SIGNATURE)
 }
+
+/** The database allows 2000 characters; no real header row comes close. */
+export const MAX_SIGNATURE = 1000
 
 export async function parseRows(rows: string[][], mapping: ImportMapping): Promise<ParseResult> {
   const needed = Math.max(...columnsUsed(mapping)) + 1

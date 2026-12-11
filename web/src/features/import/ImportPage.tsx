@@ -97,11 +97,13 @@ export function ImportPage() {
     })
     let saved = 0
     await run(async () => {
-      saved = await saveImport(rows)
+      // The layout first: if it cannot be saved, nothing is imported, rather
+      // than an import that succeeded being reported as an error.
       await saveProfile(household.id, {
         id: layout.profileID, name: layout.bankName || file.name.replace(/\.csv$/i, ''),
         headerSignature: headerSignature(file.rows, layout.mapping.hasHeader), mapping: layout.mapping, accountID: account.id,
       })
+      saved = await saveImport(rows)
     }, () => { setDone(saved); setReview(null); setFile(null); setLayout(null) })
   }
 
