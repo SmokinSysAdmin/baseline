@@ -5,6 +5,7 @@ import { AppShell } from './app/AppShell'
 import { HouseholdGate, Splash } from './app/HouseholdGate'
 import { HomePage } from './features/home/HomePage'
 import { LedgerPage } from './features/ledger/LedgerPage'
+import { ImportPage } from './features/import/ImportPage'
 import { TransactionDetailPage } from './features/ledger/TransactionDetailPage'
 import { BudgetsPage } from './features/budgets/BudgetsPage'
 import { InsightsPage } from './features/insights/InsightsPage'
@@ -25,6 +26,7 @@ function Routed() {
           <Route index element={<HomePage />} />
           <Route path="ledger" element={<LedgerPage />} />
           <Route path="ledger/:id" element={<TransactionDetailPage />} />
+          <Route path="import" element={<ImportPage />} />
           <Route path="budgets" element={<BudgetsPage />} />
           <Route path="insights" element={<InsightsPage />} />
           <Route path="settings" element={<SettingsPage />} />

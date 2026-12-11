@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router'
 import { useHousehold } from '../../app/HouseholdContext'
 import { Balance, EmptyState, PageHeader } from '../../components/ui'
 import { applyFilter, emptyCriteria, groupByDay, type FilterCriteria } from '../../domain/ledger'
@@ -20,7 +21,7 @@ export function LedgerPage() {
 
   return (
     <>
-      <PageHeader title="Ledger" actions={<NewEntryButton />} />
+      <PageHeader title="Ledger" actions={<><Link className="btn quiet" to="/import">Import from bank</Link><NewEntryButton /></>} />
       <div className="filters">
         <input
           type="search" placeholder="Search payee or note" aria-label="Search payee or note"

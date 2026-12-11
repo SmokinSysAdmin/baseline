@@ -227,3 +227,17 @@ hr { border: 0; border-top: 1px solid var(--hairline); width: 100%; margin: 4px 
 .setup-account { display: grid; grid-template-columns: 1fr 140px 120px auto auto; gap: 8px; align-items: center; }
 @media (max-width: 760px) { .setup-account { grid-template-columns: 1fr 1fr; } }
 .category-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+
+/* Bank import review */
+.text-right { text-align: right; }
+.import-table { padding: 0; overflow-x: auto; }
+.import-row { display: grid; grid-template-columns: 32px 110px minmax(180px, 1fr) 120px 200px; gap: 10px; align-items: center; padding: 8px 14px; border-top: 1px solid var(--hairline); }
+.import-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.import-row .pill { margin-left: 8px; }
+.import-row select { width: 100%; }
+.import-head { border-top: 0; font-size: 12px; color: var(--text-3); position: sticky; top: 0; background: var(--surface); }
+@media (max-width: 720px) {
+  .import-row { grid-template-columns: 28px 1fr 100px; }
+  .import-row > span:nth-child(2) { display: none; }
+  .import-row > span:nth-child(5) { grid-column: 2 / -1; }
+}
