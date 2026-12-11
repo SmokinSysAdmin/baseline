@@ -4,7 +4,7 @@ import { useHousehold } from '../../app/HouseholdContext'
 import { Amount, Balance, EmptyState, PageHeader, Section } from '../../components/ui'
 import { balanceOf, cashflow, totalsByCurrency } from '../../domain/calculators'
 import { rangeFor } from '../../domain/calendar'
-import { UNASSIGNED_ACCOUNT_NAME } from '../../domain/types'
+import { signedAmount, UNASSIGNED_ACCOUNT_NAME } from '../../domain/types'
 import { SymbolBadge } from '../../lib/icons'
 import { formatDate, formatDay } from '../../lib/format'
 import { TransactionRow } from '../ledger/TransactionRow'
@@ -20,7 +20,7 @@ export function HomePage() {
   const unassigned = new Map<string, number>()
   for (const t of ledger.transactions) {
     if (t.accountID === null) {
-      unassigned.set(t.currencyCode, (unassigned.get(t.currencyCode) ?? 0) + (t.kind === 'income' ? t.amount : -t.amount))
+      unassigned.set(t.currencyCode, (unassigned.get(t.currencyCode) ?? 0) + signedAmount(t))
     }
   }
   for (const [currency, value] of unassigned) if (value === 0) unassigned.delete(currency)

@@ -1,6 +1,6 @@
 import { addDays, addYears, compareMonths } from './calendar'
 import type { AccountKind, Cadence, Category, CategoryKind, MonthKey, TransactionKind } from './types'
-import { categoryAllows } from './types'
+import { categoryAllows, isTransfer } from './types'
 
 // Port of Baseline/Domain/Validation, with the same rules and messages.
 
@@ -59,8 +59,13 @@ export function validateTransaction(d: TransactionDraft, category: Category | un
   if (d.amount <= 0) errors.push('nonPositiveAmount')
   else if (d.amount > MAX_AMOUNT) errors.push('amountTooLarge')
   if (!d.accountID) errors.push('missingAccount')
-  if (!d.categoryID) errors.push('missingCategory')
-  if (category && !categoryAllows(category.kind, d.kind)) errors.push('categoryKindMismatch')
+  if (isTransfer(d.kind)) {
+    // The server refuses a transfer with a category.
+    if (d.categoryID) errors.push('categoryKindMismatch')
+  } else {
+    if (!d.categoryID) errors.push('missingCategory')
+    if (category && !categoryAllows(category.kind, d.kind)) errors.push('categoryKindMismatch')
+  }
   if (d.date < addYears(now, -MAX_PAST_YEARS)) errors.push('dateTooFarInPast')
   else if (d.date > addDays(now, MAX_FUTURE_DAYS)) errors.push('dateTooFarInFuture')
   return errors

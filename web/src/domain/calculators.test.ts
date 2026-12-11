@@ -13,6 +13,7 @@ const tx = (over: Partial<Transaction>): Transaction => ({
   amount: 1000, kind: 'expense', date: d(2027, 3, 10), note: '', payee: '',
   accountID: 'a1', accountName: 'Cash', categoryID: 'food', categoryName: 'Food',
   categorySymbolName: 'fork.knife', categoryColorHex: '#E8A33D', currencyCode: 'USD', originRuleID: null,
+  isReconciled: true, importFingerprint: null, transferPeerID: null,
   ...over,
 })
 

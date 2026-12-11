@@ -1,5 +1,5 @@
 import type { Account, Budget, BudgetLimit, Category, RecurringRule, Transaction } from '../domain/types'
-import { UNASSIGNED_ACCOUNT_NAME, UNCATEGORIZED } from '../domain/types'
+import { isTransfer, TRANSACTION_KINDS, TRANSFER_LABEL, UNASSIGNED_ACCOUNT_NAME, UNCATEGORIZED } from '../domain/types'
 import { nextDueDate } from '../domain/recurrence'
 
 // Database rows as PostgREST returns them, and the mapping to the screens'
@@ -17,6 +17,7 @@ export interface TransactionRow {
   id: string; amount_minor_units: number; kind: string; date: string; note: string; payee: string
   currency_code: string; origin_rule_id: string | null; account_id: string | null; category_id: string | null
   occurrence_key: string
+  is_reconciled: boolean; import_fingerprint: string | null; transfer_peer_id: string | null
 }
 export interface RuleRow {
   id: string; name: string; amount_minor_units: number; kind: string; cadence: string; anchor_date: string
@@ -33,7 +34,7 @@ export interface LimitRow {
 
 export const ACCOUNT_COLUMNS = 'id,name,kind,opening_balance_minor_units,currency_code,symbol_name,color_hex,sort_index,is_archived'
 export const CATEGORY_COLUMNS = 'id,name,kind,symbol_name,color_hex,is_system,sort_index,is_archived'
-export const TRANSACTION_COLUMNS = 'id,amount_minor_units,kind,date,note,payee,currency_code,origin_rule_id,account_id,category_id,occurrence_key'
+export const TRANSACTION_COLUMNS = 'id,amount_minor_units,kind,date,note,payee,currency_code,origin_rule_id,account_id,category_id,occurrence_key,is_reconciled,import_fingerprint,transfer_peer_id'
 export const RULE_COLUMNS = 'id,name,amount_minor_units,kind,cadence,anchor_date,occurrence_index,next_due_date,end_date,is_active,auto_post,note,account_id,category_id'
 export const BUDGET_COLUMNS = 'id,name,start_year,start_month,end_year,end_month,repeats_monthly,total_limit_minor_units,color_hex,is_active,created_at'
 export const LIMIT_COLUMNS = 'id,budget_id,category_id,limit_minor_units,sort_index'
@@ -55,14 +56,18 @@ export const toCategory = (r: CategoryRow): Category => ({
 export function toTransaction(r: TransactionRow, accounts: Map<string, Account>, categories: Map<string, Category>): Transaction {
   const account = r.account_id ? accounts.get(r.account_id) : undefined
   const category = r.category_id ? categories.get(r.category_id) : undefined
+  const kind = oneOf(r.kind, TRANSACTION_KINDS, 'expense')
+  const label = isTransfer(kind) ? TRANSFER_LABEL : UNCATEGORIZED
   return {
-    id: r.id, amount: Number(r.amount_minor_units), kind: oneOf(r.kind, ['expense', 'income'], 'expense'),
+    id: r.id, amount: Number(r.amount_minor_units), kind,
     date: new Date(r.date), note: r.note, payee: r.payee,
     accountID: r.account_id, accountName: account?.name ?? UNASSIGNED_ACCOUNT_NAME,
-    categoryID: r.category_id, categoryName: category?.name ?? UNCATEGORIZED.name,
-    categorySymbolName: category?.symbolName ?? UNCATEGORIZED.symbolName,
-    categoryColorHex: category?.colorHex ?? UNCATEGORIZED.colorHex,
+    categoryID: r.category_id, categoryName: category?.name ?? label.name,
+    categorySymbolName: category?.symbolName ?? label.symbolName,
+    categoryColorHex: category?.colorHex ?? label.colorHex,
     currencyCode: r.currency_code, originRuleID: r.origin_rule_id,
+    isReconciled: r.is_reconciled ?? true, importFingerprint: r.import_fingerprint ?? null,
+    transferPeerID: r.transfer_peer_id ?? null,
   }
 }
 

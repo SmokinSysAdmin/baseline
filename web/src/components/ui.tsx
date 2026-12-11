@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { formatAmount, formatSigned } from '../domain/money'
 import type { TransactionKind } from '../domain/types'
+import { signOf } from '../domain/types'
 
 export function PageHeader({ title, actions }: { title: string; actions?: ReactNode }) {
   return (
@@ -14,7 +15,7 @@ export function PageHeader({ title, actions }: { title: string; actions?: ReactN
 /** An entry amount, coloured by direction. */
 export function Amount({ value, kind, currency, plus = false }: { value: number; kind: TransactionKind; currency: string; plus?: boolean }) {
   return (
-    <span className={`amount ${kind === 'income' && value !== 0 ? 'positive' : ''}`}>
+    <span className={`amount ${signOf(kind) > 0 && value !== 0 ? 'positive' : ''}`}>
       {formatAmount(value, kind, currency, plus ? 'alwaysShowPlus' : 'minusOnly')}
     </span>
   )

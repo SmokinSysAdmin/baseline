@@ -7,6 +7,7 @@ import { useAction } from '../../components/forms'
 import { deleteTransaction } from '../../data/mutations'
 import { SymbolBadge } from '../../lib/icons'
 import { EntryEditor } from './EntryEditor'
+import { KIND_LABELS } from '../../domain/types'
 
 export function TransactionDetailPage() {
   const { id } = useParams()
@@ -38,7 +39,7 @@ export function TransactionDetailPage() {
         </div>
         <dl className="pairs">
           <dt>Date</dt><dd>{t.date.toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'short' })}</dd>
-          <dt>Kind</dt><dd>{t.kind === 'income' ? 'Income' : 'Expense'}</dd>
+          <dt>Kind</dt><dd>{KIND_LABELS[t.kind]}</dd>
           <dt>Category</dt><dd>{t.categoryName}</dd>
           <dt>Account</dt><dd>{t.accountName}</dd>
           {t.payee && <><dt>Payee</dt><dd>{t.payee}</dd></>}

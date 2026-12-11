@@ -5,7 +5,7 @@ import { ErrorText, Field, Segmented, fromLocalInput, toLocalInput, useAction } 
 import { createTransaction, updateTransaction } from '../../data/mutations'
 import { parseAmount, toInput } from '../../domain/money'
 import type { Transaction, TransactionKind } from '../../domain/types'
-import { categoryAllows } from '../../domain/types'
+import { categoryAllows, isTransfer } from '../../domain/types'
 
 /** Adds an entry, or edits `existing`. Calls `onSaved` with the entry's id. */
 export function EntryEditor({ existing, onClose, onSaved }: {
@@ -35,7 +35,7 @@ export function EntryEditor({ existing, onClose, onSaved }: {
     if (!date) return setError('Choose a date.')
     const draft = {
       amount: minor, kind, date, note: note.trim(), payee: payee.trim(),
-      accountID: accountID || null, categoryID: categoryID || null,
+      accountID: accountID || null, categoryID: isTransfer(kind) ? null : categoryID || null,
     }
     let id = existing?.id ?? ''
     await run(async () => {
@@ -57,23 +57,42 @@ export function EntryEditor({ existing, onClose, onSaved }: {
     >
       <form className="stack" onSubmit={(e) => { e.preventDefault(); save() }}>
         <Segmented
-          label="Kind" value={kind}
-          options={[{ value: 'expense', label: 'Expense' }, { value: 'income', label: 'Income' }]}
-          onChange={(k) => {
-            setKind(k)
+          label="Kind" value={isTransfer(kind) ? 'transfer' : kind}
+          options={[{ value: 'expense', label: 'Expense' }, { value: 'income', label: 'Income' }, { value: 'transfer', label: 'Transfer' }]}
+          onChange={(choice) => {
+            if (choice === 'transfer') {
+              if (!isTransfer(kind)) setKind('transfer_out')
+              return
+            }
+            setKind(choice)
             const current = ledger.categories.find((c) => c.id === categoryID)
-            if (current && !categoryAllows(current.kind, k)) setCategoryID('')
+            if (current && !categoryAllows(current.kind, choice)) setCategoryID('')
           }}
         />
+        {isTransfer(kind) && (
+          <>
+            <Segmented
+              label="Direction" value={kind}
+              options={[{ value: 'transfer_out', label: 'Out of this account' }, { value: 'transfer_in', label: 'Into this account' }]}
+              onChange={setKind}
+            />
+            <p className="muted small">
+              A transfer moves money between your own accounts, like paying a credit card. It is not spending or
+              income, so it has no category.
+            </p>
+          </>
+        )}
         <Field label={`Amount (${currency})`}>
           <input inputMode="decimal" autoFocus value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" aria-required />
         </Field>
-        <Field label="Category">
-          <select value={categoryID} onChange={(e) => setCategoryID(e.target.value)} aria-required>
-            <option value="">Choose…</option>
-            {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-        </Field>
+        {!isTransfer(kind) && (
+          <Field label="Category">
+            <select value={categoryID} onChange={(e) => setCategoryID(e.target.value)} aria-required>
+              <option value="">Choose…</option>
+              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </Field>
+        )}
         <Field label="Account">
           <select value={accountID} onChange={(e) => setAccountID(e.target.value)} aria-required>
             <option value="">Choose…</option>

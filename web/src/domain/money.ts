@@ -1,4 +1,5 @@
 import type { TransactionKind } from './types'
+import { signOf } from './types'
 
 // Money is an integer count of minor units (cents), as on the phone. The app
 // stores every currency with two decimal places (Money.scale), so the same
@@ -41,7 +42,7 @@ export function formatAmount(
 ): string {
   const magnitude = Math.abs(minorUnits)
   if (style === 'none' || magnitude === 0) return formatSigned(magnitude, currencyCode, locale)
-  const signed = kind === 'expense' ? -magnitude : magnitude
+  const signed = signOf(kind) < 0 ? -magnitude : magnitude
   const text = formatSigned(signed, currencyCode, locale)
   return style === 'alwaysShowPlus' && signed > 0 ? `+${text}` : text
 }
