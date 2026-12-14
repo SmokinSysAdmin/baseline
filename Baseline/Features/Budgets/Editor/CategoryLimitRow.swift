@@ -49,63 +49,11 @@ struct BudgetLimitEditorRow: Identifiable, Equatable {
     }
 }
 
-/// One money field's editable text, backed by the app's own digit accumulator.
-///
-/// ## Why a field's text is not just a `String`
-/// A money field has to survive two things a plain `String` cannot: a user typing a
-/// decimal separator that differs by locale, and a value seeded from an amount that
-/// already exists. Wrapping `MoneyInputBuffer` solves both in one place — `text`
-/// renders `"12.50"` out of the buffer and reduces anything written back to digits,
-/// so the decimal point's position always comes from `Money.scale` and never from
-/// what was typed. One accumulator, no second parser, no separator bug class.
-struct MoneyFieldText: Equatable {
-
-    private var buffer: MoneyInputBuffer
-
-    /// Seeds the field from an existing amount, digit by digit, so backspacing
-    /// behaves exactly as it would for a value just typed.
-    init(money: Money = .zero) {
-        var buffer = MoneyInputBuffer()
-        if !money.isZero {
-            for character in String(money.magnitude.minorUnits) {
-                if let digit = character.wholeNumberValue {
-                    buffer.append(digit: digit)
-                }
-            }
-        }
-        self.buffer = buffer
-    }
-
-    /// The decimal rendering, empty while nothing has been typed so a fresh field
-    /// shows its prompt rather than a misleading `"0.00"`.
-    var text: String {
-        get { buffer.digits.isEmpty ? "" : buffer.displayText }
-        set {
-            var rebuilt = MoneyInputBuffer()
-            for character in newValue {
-                if let digit = character.wholeNumberValue, (0...9).contains(digit) {
-                    rebuilt.append(digit: digit)
-                }
-            }
-            buffer = rebuilt
-        }
-    }
-
-    /// The amount typed so far. An empty field is zero, which for a budget limit is
-    /// a legitimate "no spend allowed" envelope rather than an error.
-    var money: Money { buffer.money }
-}
-
 /// One category's limit inside the budget editor: the category, an amount field,
 /// and a way to take the limit off again.
 ///
-/// ## Why the field is a digits-in, decimal-out currency field
-/// The `text` binding renders `MoneyInputBuffer.displayText` — `"12.50"` — while
-/// everything typed into it is reduced to digits before it reaches the buffer. That
-/// is the same accumulator model the transaction keypad uses, and it is what keeps
-/// this app from ever parsing a locale's decimal separator: typing `1 2 5 0`
-/// produces $12.50 in every region, and a user who types a `.` or a `,` simply has
-/// it ignored rather than getting an amount off by a factor of a hundred.
+/// ## How the field reads what is typed
+/// See ``MoneyFieldText``: `250` is 250.00, and `12.50` is 12.50.
 ///
 /// The currency *symbol* is drawn beside the field rather than inside the editable
 /// text, because a symbol inside the field would be something the user can
@@ -131,8 +79,8 @@ struct CategoryLimitRow: View {
     ///   - tint: Its colour, already resolved by `LedgerStyle.tint(forHex:)`.
     ///   - currencySymbol: A short currency marker shown beside the field — the
     ///     ISO code is fine; this row does not attempt to localise a symbol.
-    ///   - amountText: The decimal rendering of the limit. The owner is expected to
-    ///     strip everything but digits on write; see this type's doc comment.
+    ///   - amountText: The limit as typed. The owner sanitises it on write; see
+    ///     ``MoneyFieldText``.
     ///   - onRemove: Takes the limit off this category.
     init(
         categoryName: String,
@@ -176,27 +124,12 @@ struct CategoryLimitRow: View {
     }
 
     private var amountField: some View {
-        HStack(spacing: Spacing.xs) {
-            Text(currencySymbol)
-                .font(Typography.numericCaption)
-                .foregroundStyle(Palette.textTertiary)
-
-            TextField("0.00", text: $amountText)
-                .font(Typography.numeric)
-                .foregroundStyle(Palette.textPrimary)
-                .multilineTextAlignment(.trailing)
-                .keyboardType(.numberPad)
-                .frame(width: 96)
-                .accessibilityLabel("Monthly limit for \(categoryName)")
-        }
-        .padding(.horizontal, Spacing.s)
-        .padding(.vertical, Spacing.xs)
-        .background(Palette.surfaceSunken)
-        .clipShape(RoundedRectangle(cornerRadius: Radius.tight, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Radius.tight, style: .continuous)
-                .strokeBorder(Palette.hairline, lineWidth: Spacing.hairlineWidth)
-        }
+        AmountField(
+            text: $amountText,
+            currencyCode: currencySymbol,
+            accessibilityLabel: "Monthly limit for \(categoryName)"
+        )
+        .frame(width: 140)
     }
 }
 

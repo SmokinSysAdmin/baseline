@@ -131,13 +131,12 @@ final class TransactionListViewModel {
 
     /// Deletes one entry through the service.
     ///
-    /// The row disappears because `@Query` re-runs after the service saves, not
-    /// because anything here removes it from ``allSnapshots`` — optimistically
-    /// dropping it locally would make a failed delete look like a success until
-    /// the next refresh.
-    func delete(_ id: UUID, using service: TransactionService) {
+    /// The row disappears because the ledger store updates after the write, not
+    /// because anything here removes it from ``allSnapshots``. Optimistically
+    /// dropping it locally would make a failed delete look like a success.
+    func delete(_ id: UUID, using service: TransactionService) async {
         do {
-            try service.delete(id)
+            try await service.delete(id)
             errorMessage = nil
         } catch {
             report(error, fallback: "Couldn't delete that entry. Please try again.")

@@ -279,7 +279,6 @@ private struct RoutePlaceholderView: View {
         appEnvironment: PreviewSupport.environment,
         lockController: PreviewSupport.lockController
     )
-    .modelContainer(PreviewSupport.container)
     .environment(PreviewSupport.environment)
     .environment(PreviewSupport.router)
     .environment(PreviewSupport.lockController)

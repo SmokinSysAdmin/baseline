@@ -55,7 +55,7 @@ enum LedgerStyle {
 
     /// The tone an amount of this kind should be drawn in.
     static func tone(for kind: TransactionKind) -> AmountTone {
-        kind == .income ? .positive : .negative
+        kind.sign > 0 ? .positive : .negative
     }
 
     /// The tone a signed net should be drawn in: neutral at exactly zero, so a

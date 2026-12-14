@@ -16,6 +16,8 @@ enum CategoryKind: String, CaseIterable, Codable, Hashable, Sendable {
     /// Whether a category of this kind may be applied to a transaction of
     /// the given `TransactionKind`.
     func allows(_ kind: TransactionKind) -> Bool {
+        // A transfer is not spending or income, so no category fits it.
+        if kind.isTransfer { return false }
         switch self {
         case .both:
             return true

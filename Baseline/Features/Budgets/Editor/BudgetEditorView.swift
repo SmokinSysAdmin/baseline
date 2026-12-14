@@ -70,9 +70,9 @@ struct BudgetEditorView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        if viewModel.save() { dismiss() }
+                        Task { if await viewModel.save() { dismiss() } }
                     }
-                    .disabled(!viewModel.canSave)
+                    .disabled(!viewModel.canSave || viewModel.isSaving)
                 }
             }
             .sheet(isPresented: $isPresentingCategoryPicker) {
@@ -188,18 +188,11 @@ struct BudgetEditorView: View {
                 .tint(Palette.brand)
 
                 if viewModel.hasTotalLimit {
-                    HStack(spacing: Spacing.s) {
-                        Text(viewModel.currencyCode)
-                            .font(Typography.numericCaption)
-                            .foregroundStyle(Palette.textTertiary)
-
-                        TextField("0.00", text: $viewModel.totalLimitText)
-                            .font(Typography.numeric)
-                            .foregroundStyle(Palette.textPrimary)
-                            .multilineTextAlignment(.trailing)
-                            .keyboardType(.numberPad)
-                            .accessibilityLabel("Overall limit")
-                    }
+                    AmountField(
+                        text: $viewModel.totalLimitText,
+                        currencyCode: viewModel.currencyCode,
+                        accessibilityLabel: "Overall limit"
+                    )
                 }
 
                 fieldError(viewModel.totalLimitErrorMessage)
@@ -253,8 +246,7 @@ struct BudgetEditorView: View {
     /// A binding onto one category's amount.
     ///
     /// Built by hand rather than with `$viewModel.something[id]`: the amounts live in
-    /// a dictionary of `MoneyInputBuffer`s so the view model owns the digit-only
-    /// parsing, and a subscript binding would hand the view a `String` the model had
+    /// a dictionary of ``MoneyFieldText``s so the view model owns the parsing, and a subscript binding would hand the view a `String` the model had
     /// no chance to sanitise.
     private func amountBinding(for categoryID: UUID) -> Binding<String> {
         Binding(
@@ -285,7 +277,6 @@ struct BudgetEditorView: View {
         environment: PreviewSupport.environment,
         month: MonthKey(year: 2025, month: 3)
     )
-    .modelContainer(PreviewSupport.container)
     .environment(PreviewSupport.environment)
     .preferredColorScheme(.dark)
 }

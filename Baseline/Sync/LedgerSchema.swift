@@ -76,6 +76,21 @@ enum LedgerSchema {
         .text("occurrence_key"),
         .text("account_id"),
         .text("category_id"),
+        // Imports start unreconciled; manual entries are reconciled at once.
+        .integer("is_reconciled"),
+        .text("import_fingerprint"),
+        .text("transfer_peer_id"),
+        .text("created_at"),
+        .text("updated_at"),
+    ])
+
+    /// How to read a bank's CSV file, saved per household. `mapping` is JSON.
+    static let importProfiles = Table(name: "import_profiles", columns: [
+        .text("household_id"),
+        .text("name"),
+        .text("header_signature"),
+        .text("mapping"),
+        .text("account_id"),
         .text("created_at"),
         .text("updated_at"),
     ])
@@ -105,14 +120,19 @@ enum LedgerSchema {
         .text("updated_at"),
     ])
 
-    static let schema = Schema(tables: [
-        households, accounts, categories, recurringRules, transactions, budgets, budgetLimits,
-    ])
+    /// Local only, never synced: changes the server refused to accept. Kept so
+    /// a rejected edit is never silently lost; the app reports them.
+    static let uploadRejections = Table(name: "upload_rejections", columns: [
+        .text("table_name"),
+        .text("operation"),
+        .text("row_id"),
+        .text("data"),
+        .text("error"),
+        .text("created_at"),
+    ], localOnly: true)
 
-    /// Columns stored as 0/1 locally that are `boolean` in Postgres. Uploads
-    /// convert them back, because PostgREST will not cast a JSON number to a
-    /// boolean column.
-    static let booleanColumns: Set<String> = [
-        "is_archived", "is_system", "is_active", "auto_post", "repeats_monthly",
-    ]
+    static let schema = Schema(tables: [
+        households, accounts, categories, recurringRules, transactions, budgets, budgetLimits, importProfiles,
+        uploadRejections,
+    ])
 }

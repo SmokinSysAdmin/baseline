@@ -1,18 +1,15 @@
-import SwiftData
 import SwiftUI
 
 /// The dashboard: what the user holds, how this month is going, what is about to land,
 /// and what they last recorded.
 ///
-/// ## Everything comes from `@Query`, nothing is fetched
-/// Four queries, each a sort on a stored primitive with no `#Predicate` (banned
-/// project-wide) and no relationship traversal, mapped to snapshots at the top of the
-/// file so nothing below holds a `@Model` object. Because every write in the app saves on
-/// the same `mainContext`, adding an entry, posting a rule, archiving an account or
-/// editing a category updates this screen with no reload call anywhere — the same
-/// argument `TransactionListView` and `AccountListView` are built on.
+/// ## Everything comes from the ledger store, nothing is fetched
+/// Four lists from ``LedgerStore``, which PowerSync keeps current. Adding an entry,
+/// posting a rule, archiving an account or editing a category, on this phone or
+/// another family member's, updates this screen with no reload call anywhere: the
+/// same argument `TransactionListView` and `AccountListView` are built on.
 ///
-/// The categories query is not decoration: `RecurringRuleSnapshot` carries only ids for
+/// The categories are not decoration: `RecurringRuleSnapshot` carries only ids for
 /// its account and category, so ``HomeViewModel`` resolves the upcoming rows' names,
 /// icons and colours from that list.
 ///
@@ -38,32 +35,14 @@ struct HomeView: View {
     /// `onChange` pair at the bottom of ``body``.
     @Environment(\.scenePhase) private var scenePhase
 
-    /// The user's own ordering, exactly as `SwiftDataAccountRepository` sorts.
-    @Query(sort: \AccountRecord.sortIndex, order: .forward)
-    private var accountRecords: [AccountRecord]
-
-    /// Needed to put a name, an icon and a colour on each upcoming rule.
-    @Query(sort: \CategoryRecord.sortIndex, order: .forward)
-    private var categoryRecords: [CategoryRecord]
-
-    /// The whole ledger. Balances are a fold over every entry and the month summary is a
-    /// filter over it, so a slice would not be enough for either.
-    @Query(sort: \TransactionRecord.date, order: .reverse)
-    private var transactionRecords: [TransactionRecord]
-
-    /// Soonest-due first per the store's cached column. `RecurrenceScheduler` re-derives
-    /// the real due dates, so this ordering only has to be deterministic.
-    @Query(sort: \RecurringRuleRecord.nextDueDate, order: .forward)
-    private var ruleRecords: [RecurringRuleRecord]
-
     @State private var viewModel = HomeViewModel()
 
     private var snapshots: HomeSnapshots {
         HomeSnapshots(
-            accounts: AccountMapper.snapshots(from: accountRecords),
-            categories: CategoryMapper.snapshots(from: categoryRecords),
-            transactions: TransactionMapper.snapshots(from: transactionRecords),
-            rules: RecurringRuleMapper.snapshots(from: ruleRecords)
+            accounts: appEnvironment.ledger.accounts,
+            categories: appEnvironment.ledger.categories,
+            transactions: appEnvironment.ledger.transactions,
+            rules: appEnvironment.ledger.recurringRules
         )
     }
 
@@ -312,7 +291,6 @@ struct HomeView: View {
 
 #Preview {
     NavigationStack { HomeView() }
-        .modelContainer(PreviewSupport.container)
         .environment(PreviewSupport.environment)
         .environment(PreviewSupport.router)
         .preferredColorScheme(.dark)
