@@ -473,3 +473,19 @@ Stage 3 grew. Besides CSV transaction import, the owner wants: bulk categorising
 - Still to do in step A: importing on the phone.
 
 **Theme fix, same day:** the app's theme setting did nothing until relaunch, because `RootView` applied a non-observable copy of the setting outside `SignedInRoot`'s observable one, and an outer `.preferredColorScheme` wins. Now one `AppearanceState` (`Baseline/Settings/AppearanceState.swift`), owned by `RootView` and shared with `AppEnvironment`, is applied once at the root. TestFlight **build 19**.
+
+---
+
+## Update — 2026-12-14: own banks, visual column matching, bulk accounts and categories (website)
+
+- Owner request: define their own banks, saved to the household; more visual column matching; manage saved layouts; bulk import of accounts and categories. **Website first; the phone follows only once the owner is happy with how the website works.**
+- Migration `20261214000000_bank_layouts_and_bulk_setup.sql` is applied to production:
+  - `import_profiles` are now named banks: unique by `lower(trim(name))`, no longer by header signature.
+  - New RPC `import_accounts_and_categories`: all or nothing, skips names that already exist, capped at 500 rows and 1 MB.
+- Website:
+  - The import page asks "Which bank is this file from?" It picks the bank only when exactly one saved bank fits the file.
+  - New banks are set up with `ColumnMapper`: a role drop-down per column and a live preview. Banks are saved before anything is imported.
+  - New pages: **Settings → Banks** (rename, edit columns with a sample file, delete) and **Settings → Import accounts & categories** (CSV templates, preview, add).
+  - The RCU preset also reads files with the account number left in column A.
+- **The lock** on the setup import is still to come with envelope balances (step C).
+- Not fixed (LOW): a bank whose mapping no longer decodes is hidden from the Banks page. Description columns are saved in column order.
