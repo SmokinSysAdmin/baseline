@@ -29,6 +29,17 @@ export const BANK_PRESETS: readonly BankPreset[] = [
     },
   },
   {
+    id: 'rcu-with-account',
+    name: 'RCU',
+    // The same file with the account number left in the first column.
+    matches: (signature, rows) =>
+      signature === 'columns:7' && guessDateFormat([rows[0]?.[1] ?? '']) !== null,
+    mapping: {
+      ...base, hasHeader: false, date: 1, dateFormat: 'dd-MMM-yy', description: [2],
+      amount: { kind: 'split', debit: 4, credit: 5 }, balance: 6,
+    },
+  },
+  {
     id: 'acu',
     name: 'ACU',
     matches: (signature) => signature === 'unique id|date|description|amount|balance',

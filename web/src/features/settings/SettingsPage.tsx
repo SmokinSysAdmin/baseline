@@ -66,6 +66,8 @@ export function SettingsPage() {
           {link('/settings/accounts', 'Accounts', plural(ledger.accounts.length, 'account', 'accounts'), 'banknote.fill')}
           {link('/settings/categories', 'Categories', plural(ledger.categories.length, 'category', 'categories'), 'tag.fill')}
           {link('/settings/recurring', 'Recurring', plural(ledger.rules.length, 'recurring item', 'recurring items'), 'arrow.triangle.2.circlepath')}
+          {link('/settings/banks', 'Banks', 'Saved column layouts for importing bank files', 'building.columns.fill')}
+          {link('/settings/import-setup', 'Import accounts & categories', 'Add many at once from a spreadsheet', 'tray')}
         </div>
         <p className="muted small">Amounts follow each account's own currency. Baseline doesn't convert between them.</p>
       </Section>

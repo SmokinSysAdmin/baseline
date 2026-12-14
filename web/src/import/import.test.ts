@@ -95,6 +95,15 @@ describe('the five built-in banks', () => {
         .toEqual(want.lines.map(({ date, amount, fingerprint }) => ({ date, amount, fingerprint })))
     })
 
+  it('reads an RCU file that still has the account number in its first column', async () => {
+    const plain = readCSV(rcu)
+    const withAccount = plain.map((r) => ['000012345678-002-cheq -00001', ...r])
+    const preset = detectPreset(withAccount)
+    expect(preset?.name).toBe('RCU')
+    const result = await parseRows(withAccount, preset!.mapping)
+    expect(result.lines).toEqual(expected['rcu.csv'].lines)
+  })
+
   it('stores every preset mapping in a form decodeMapping accepts', () => {
     for (const p of BANK_PRESETS) expect(decodeMapping(JSON.parse(JSON.stringify(p.mapping)))).toEqual(p.mapping)
   })

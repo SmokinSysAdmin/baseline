@@ -241,3 +241,30 @@ hr { border: 0; border-top: 1px solid var(--hairline); width: 100%; margin: 4px 
   .import-row > span:nth-child(2) { display: none; }
   .import-row > span:nth-child(5) { grid-column: 2 / -1; }
 }
+
+/* Column matcher: the file as a table, coloured by what each column holds. */
+.mapper-options { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-end; }
+.mapper-options label:not(.check) { display: flex; flex-direction: column; gap: 4px; }
+.mapper-scroll { padding: 0; overflow-x: auto; }
+.mapper { border-collapse: collapse; font-size: 13px; min-width: 100%; }
+.mapper th, .mapper td { padding: 6px 10px; text-align: left; border-bottom: 1px solid var(--hairline); white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.mapper thead tr:first-child th { padding: 8px 6px; }
+.mapper select { font-size: 13px; padding: 4px 6px; min-width: 120px; }
+.mapper-names th { font-weight: 600; color: var(--text-2); }
+.mapper .role-ignore { color: var(--text-3); }
+.mapper td.role-ignore { opacity: 0.55; }
+.mapper .role-date { background: color-mix(in srgb, var(--brand) 16%, transparent); }
+.mapper .role-description { background: color-mix(in srgb, var(--series-income) 12%, transparent); }
+.mapper .role-amount { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.mapper .role-moneyOut { background: color-mix(in srgb, var(--negative) 15%, transparent); }
+.mapper .role-moneyIn { background: color-mix(in srgb, var(--positive) 15%, transparent); }
+.mapper .role-balance { background: color-mix(in srgb, var(--text-3) 14%, transparent); }
+.mapper-preview { border-collapse: collapse; width: 100%; font-size: 14px; }
+.mapper-preview td { padding: 6px 8px; border-bottom: 1px solid var(--hairline); }
+.mapper-preview td.amount { text-align: right; }
+.mapper-problems { margin: 0; padding-left: 28px; background: color-mix(in srgb, var(--caution) 14%, transparent); }
+.negative-text { color: var(--negative); }
+.status-new { color: var(--positive); }
+.status-exists, .status-repeat { color: var(--text-3); }
+.status-error { color: var(--negative); }
+h3 { margin: 0 0 6px; font-size: 13px; }

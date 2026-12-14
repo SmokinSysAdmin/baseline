@@ -4,35 +4,17 @@ import { useHousehold } from '../../app/HouseholdContext'
 import { ErrorText, Field, useAction } from '../../components/forms'
 import { PageHeader } from '../../components/ui'
 import { describeError } from '../../data/mutations'
-import { loadProfiles, saveImport, saveProfile, type ImportProfile } from '../../data/imports'
+import { loadProfiles, saveImport, updateBank, type ImportProfile } from '../../data/imports'
 import { CSVError, MAX_FILE_BYTES, readCSV } from '../../import/csv'
-import type { ImportMapping } from '../../import/mapping'
-import { headerSignature, parseRows, type SkippedRow } from '../../import/parse'
-import { detectPreset, guessMapping } from '../../import/presets'
+import { parseRows, type SkippedRow } from '../../import/parse'
 import { buildReview, summarise, toImportRows, type ReviewLine } from '../../import/review'
-import { BLANK_MAPPING, MappingEditor } from './MappingEditor'
+import { banksMatching, layoutFits, NEW_BANK } from '../../import/banks'
+import { BankStep } from './BankStep'
 import { ReviewTable } from './ReviewTable'
 
 interface LoadedFile {
   name: string
   rows: string[][]
-}
-
-/** Where the column layout came from, in words for the page. */
-interface Layout {
-  mapping: ImportMapping
-  bankName: string
-  source: 'saved' | 'built-in' | 'guess' | 'manual'
-  profileID?: string
-}
-
-function recognise(rows: string[][], profiles: readonly ImportProfile[]): Layout | null {
-  const saved = profiles.find((p) => p.headerSignature === headerSignature(rows, p.mapping.hasHeader))
-  if (saved) return { mapping: saved.mapping, bankName: saved.name, source: 'saved', profileID: saved.id }
-  const preset = detectPreset(rows)
-  if (preset) return { mapping: preset.mapping, bankName: preset.name, source: 'built-in' }
-  const guess = guessMapping(rows)
-  return guess ? { mapping: guess, bankName: '', source: 'guess' } : null
 }
 
 /** Imports a bank's CSV file into one account, after a review of every line. */
@@ -42,8 +24,8 @@ export function ImportPage() {
   const [profiles, setProfiles] = useState<ImportProfile[] | null>(null)
   const [inputKey, setInputKey] = useState(0)
   const [file, setFile] = useState<LoadedFile | null>(null)
-  const [layout, setLayout] = useState<Layout | null>(null)
-  const [editingLayout, setEditingLayout] = useState(false)
+  const [bankChoice, setBankChoice] = useState('')
+  const [matching, setMatching] = useState(false)
   const [accountID, setAccountID] = useState('')
   const [review, setReview] = useState<ReviewLine[] | null>(null)
   const [skipped, setSkipped] = useState<SkippedRow[]>([])
@@ -52,33 +34,45 @@ export function ImportPage() {
   const accounts = ledger.accounts.filter((a) => !a.isArchived)
   const categories = ledger.categories.filter((c) => !c.isArchived && !c.isSystem)
   const account = ledger.accounts.find((a) => a.id === accountID)
+  const bank = profiles?.find((b) => b.id === bankChoice)
+  const currency = account?.currencyCode ?? accounts[0]?.currencyCode ?? 'USD'
   const summary = useMemo(() => (review ? summarise(review) : null), [review])
 
   useEffect(() => {
     loadProfiles(household.id).then(setProfiles, (e) => setError(describeError(e)))
   }, [household.id, setError])
 
+  function remember(chosen: ImportProfile | undefined) {
+    const remembered = chosen?.accountID
+    if (remembered && accounts.some((a) => a.id === remembered)) setAccountID(remembered)
+  }
+
   async function choose(chosen: File | undefined) {
-    setReview(null); setDone(null); setError(null); setFile(null); setLayout(null)
+    setReview(null); setDone(null); setError(null); setFile(null); setBankChoice('')
     if (!chosen) return
     if (chosen.size > MAX_FILE_BYTES) return setError('This file is too large. The limit is 5 MB.')
     try {
       const rows = readCSV(await chosen.text())
       if (rows.length === 0) return setError('This file has no lines in it.')
-      const found = recognise(rows, profiles ?? [])
+      const best = banksMatching(rows, profiles ?? []).find((b) => layoutFits(b.mapping, rows))
       setFile({ name: chosen.name, rows })
-      setLayout(found ?? { mapping: BLANK_MAPPING, bankName: '', source: 'manual' })
-      setEditingLayout(!found || found.source === 'guess')
-      const remembered = profiles?.find((p) => p.id === found?.profileID)?.accountID
-      if (remembered && accounts.some((a) => a.id === remembered)) setAccountID(remembered)
+      setBankChoice(best?.id ?? NEW_BANK)
+      remember(best)
     } catch (e) {
       setError(e instanceof CSVError ? e.message : "This file couldn't be read as a CSV file.")
     }
   }
 
+  async function bankSaved(id: string) {
+    const fresh = await loadProfiles(household.id)
+    setProfiles(fresh)
+    setBankChoice(id)
+    setReview(null)
+  }
+
   async function readLines() {
-    if (!file || !layout || !account) return
-    const result = await parseRows(file.rows, layout.mapping)
+    if (!file || !bank || !account) return
+    const result = await parseRows(file.rows, bank.mapping)
     if (result.lines.length === 0) {
       return setError('No lines could be read with these columns. Check which column holds the date and the amount.')
     }
@@ -91,7 +85,7 @@ export function ImportPage() {
   }
 
   async function save() {
-    if (!review || !account || !layout || !file) return
+    if (!review || !account || !bank) return
     const uncategorizedID = ledger.categories.find((c) => c.isSystem)?.id ?? null
     const rows = toImportRows(review, {
       householdID: household.id, accountID: account.id, currencyCode: account.currencyCode, uncategorizedID,
@@ -99,18 +93,17 @@ export function ImportPage() {
     let saved = 0
     await run(async () => {
       saved = await saveImport(rows)
-      // Remembering the layout is a convenience: failing to save it must not
-      // report an import that succeeded as an error.
-      try {
-        await saveProfile(household.id, {
-          id: layout.profileID, name: layout.bankName || file.name.replace(/\.csv$/i, ''),
-          headerSignature: headerSignature(file.rows, layout.mapping.hasHeader), mapping: layout.mapping, accountID: account.id,
-        })
-        setProfiles(await loadProfiles(household.id))
-      } catch {
-        // The next file from this bank will simply be recognised again.
+      // Offering this account next time is a convenience: failing to save it
+      // must not report an import that succeeded as an error.
+      if (bank.accountID !== account.id) {
+        try {
+          await updateBank(household.id, bank.id, { accountID: account.id })
+          setProfiles(await loadProfiles(household.id))
+        } catch {
+          // The account is simply not pre-selected next time.
+        }
       }
-    }, () => { setDone(saved); setReview(null); setFile(null); setLayout(null); setInputKey((k) => k + 1) })
+    }, () => { setDone(saved); setReview(null); setFile(null); setBankChoice(''); setInputKey((k) => k + 1) })
   }
 
   return (
@@ -142,27 +135,17 @@ export function ImportPage() {
           A line counts as already imported when this account has one with the same date, amount and description.
           Two identical lines on the same day are told apart only within one file.
         </p>
-        {file && layout && (
+        {file && profiles && (
           <>
-            <p>
-              <strong>{file.name}</strong>: {file.rows.length} rows.{' '}
-              {layout.source === 'saved' && <>Read with your saved layout for <strong>{layout.bankName}</strong>.</>}
-              {layout.source === 'built-in' && <>Recognised as <strong>{layout.bankName}</strong>.</>}
-              {layout.source === 'guess' && <>Baseline doesn't know this bank. Check the columns below.</>}
-              {layout.source === 'manual' && <>Tell Baseline which column holds what.</>}
-              {!editingLayout && <> <button className="btn quiet small" onClick={() => setEditingLayout(true)}>Change columns</button></>}
-            </p>
-            {editingLayout && (
-              <>
-                <MappingEditor rows={file.rows} mapping={layout.mapping}
-                  onChange={(mapping) => { setLayout({ ...layout, mapping, source: layout.source === 'saved' ? 'saved' : 'manual' }); setReview(null) }} />
-                <Field label="Name this layout" hint="Saved so the next file from this bank needs no setup.">
-                  <input value={layout.bankName} maxLength={80} placeholder="e.g. Credit union chequing"
-                    onChange={(e) => setLayout({ ...layout, bankName: e.target.value })} />
-                </Field>
-              </>
-            )}
-            {!review && (
+            <p><strong>{file.name}</strong>: {file.rows.length} rows.</p>
+            <BankStep key={`${inputKey}-${file.name}`} householdID={household.id} rows={file.rows} banks={profiles}
+              choice={bankChoice} accountID={account?.id ?? null} currency={currency}
+              onChoose={(next) => {
+                setBankChoice(next); setReview(null)
+                if (!accountID) remember(profiles.find((b) => b.id === next))
+              }}
+              onSaved={bankSaved} onEditing={setMatching} />
+            {!review && !matching && bank && layoutFits(bank.mapping, file.rows) && (
               <div>
                 <button className="btn primary" onClick={readLines} disabled={!account}>
                   {account ? 'Review the lines' : 'Choose an account first'}

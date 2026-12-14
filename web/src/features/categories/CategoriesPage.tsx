@@ -31,6 +31,7 @@ export function CategoriesPage() {
         title="Categories"
         actions={<>
           <Link to="/settings" className="btn quiet">Back</Link>
+          <Link to="/settings/import-setup" className="btn quiet">Import from a file</Link>
           <button className="btn primary" onClick={() => setEditing('new')}><Plus size={18} aria-hidden /> New category</button>
         </>}
       />

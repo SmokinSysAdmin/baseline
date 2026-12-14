@@ -122,54 +122,61 @@ export function headerSignature(rows: string[][], hasHeader: boolean): string {
 /** The database allows 2000 characters; no real header row comes close. */
 export const MAX_SIGNATURE = 1000
 
-export async function parseRows(rows: string[][], mapping: ImportMapping): Promise<ParseResult> {
+/** One row read with a mapping, before fingerprinting. */
+export type ReadRow =
+  | { ok: true; date: string; amount: number; description: string; balance: number | null }
+  | { ok: false; reason: string; quiet?: boolean }
+
+/**
+ * Reads one row. `quiet` marks rows left out on purpose (pending lines),
+ * as opposed to rows that could not be read.
+ */
+export function readRow(cells: readonly string[], mapping: ImportMapping): ReadRow {
   const needed = Math.max(...columnsUsed(mapping)) + 1
-  const skipValues = new Set(mapping.skip?.values.map((v) => v.trim().toLowerCase()) ?? [])
+  if (cells.length < needed) return { ok: false, reason: 'This row has too few columns.' }
+  if (mapping.skip) {
+    const values = mapping.skip.values.map((v) => v.trim().toLowerCase())
+    if (values.includes(cells[mapping.skip.column].trim().toLowerCase())) {
+      return { ok: false, reason: `Left out: ${cleanDescription(cells[mapping.skip.column])}.`, quiet: true }
+    }
+  }
+  const date = parseDate(cells[mapping.date], mapping.dateFormat)
+  if (!date) return { ok: false, reason: `The date "${cleanDescription(cells[mapping.date])}" could not be read.` }
+  let amount: number | null
+  if (mapping.amount.kind === 'single') {
+    const value = parseAmount(cells[mapping.amount.column])
+    amount = value === null ? null : mapping.amount.negate ? -value : value
+  } else {
+    const debit = parseAmount(cells[mapping.amount.debit])
+    const credit = parseAmount(cells[mapping.amount.credit])
+    amount = debit === null || credit === null ? null : Math.abs(credit) - Math.abs(debit)
+  }
+  if (amount === null) return { ok: false, reason: 'The amount could not be read.' }
+  if (amount === 0) return { ok: false, reason: 'No amount in this account\'s columns (zero, or only in another currency).' }
+  const description = cleanDescription(mapping.description.map((c) => cells[c]).filter((t) => t.trim()).join(' '))
+  const balanceText = mapping.balance === null ? '' : cells[mapping.balance].trim()
+  const balance = balanceText === '' ? null : parseAmount(balanceText)
+  return { ok: true, date, amount, description, balance }
+}
+
+export async function parseRows(rows: string[][], mapping: ImportMapping): Promise<ParseResult> {
   const seen = new Map<string, number>()
   const lines: ParsedLine[] = []
   const skipped: SkippedRow[] = []
 
   for (let i = mapping.hasHeader ? 1 : 0; i < rows.length; i += 1) {
-    const cells = rows[i]
     const row = i + 1
-    if (cells.length < needed) {
-      skipped.push({ row, reason: 'This row has too few columns.' })
+    const read = readRow(rows[i], mapping)
+    if (!read.ok) {
+      skipped.push({ row, reason: read.reason })
       continue
     }
-    if (mapping.skip && skipValues.has(cells[mapping.skip.column].trim().toLowerCase())) {
-      skipped.push({ row, reason: `Left out: ${cleanDescription(cells[mapping.skip.column])}.` })
-      continue
-    }
-    const date = parseDate(cells[mapping.date], mapping.dateFormat)
-    if (!date) {
-      skipped.push({ row, reason: `The date "${cleanDescription(cells[mapping.date])}" could not be read.` })
-      continue
-    }
-    let amount: number | null
-    if (mapping.amount.kind === 'single') {
-      const value = parseAmount(cells[mapping.amount.column])
-      amount = value === null ? null : mapping.amount.negate ? -value : value
-    } else {
-      const debit = parseAmount(cells[mapping.amount.debit])
-      const credit = parseAmount(cells[mapping.amount.credit])
-      amount = debit === null || credit === null ? null : Math.abs(credit) - Math.abs(debit)
-    }
-    if (amount === null) {
-      skipped.push({ row, reason: 'The amount could not be read.' })
-      continue
-    }
-    if (amount === 0) {
-      skipped.push({ row, reason: 'No amount in this account\'s columns (zero, or only in another currency).' })
-      continue
-    }
-    const description = cleanDescription(mapping.description.map((c) => cells[c]).filter((t) => t.trim()).join(' '))
-    const balance = mapping.balance === null ? null : parseAmount(cells[mapping.balance])
+    const { date, amount, description, balance } = read
     const key = fingerprintSource(date, amount, description, 0)
     const occurrence = seen.get(key) ?? 0
     seen.set(key, occurrence + 1)
     lines.push({
-      row, date, description, amount,
-      balance: balance === null || cells[mapping.balance!].trim() === '' ? null : balance,
+      row, date, description, amount, balance,
       fingerprint: await sha256Hex(fingerprintSource(date, amount, description, occurrence)),
     })
   }

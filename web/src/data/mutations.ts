@@ -272,6 +272,21 @@ export async function completeSetup(h: string, accounts: AccountDraft[], categor
   }))
 }
 
+/** Adds the accounts and categories in one go; names already there are skipped by the server too. */
+export async function importAccountsAndCategories(
+  h: string, accounts: AccountDraft[], categories: CategoryDraft[],
+): Promise<{ accounts: number; categories: number }> {
+  const errors = [...accounts.flatMap(validateAccount), ...categories.flatMap(validateCategory)]
+  if (errors.length) fail(messagesFor(errors))
+  if (accounts.length + categories.length === 0) fail(['There is nothing to import.'])
+  const added = await run(supabase.rpc('import_accounts_and_categories', {
+    target_household: h,
+    new_accounts: accounts.map(accountColumns),
+    new_categories: categories.map(categoryColumns),
+  }))
+  return added as { accounts: number; categories: number }
+}
+
 export async function eraseHousehold(h: string, confirmName: string): Promise<void> {
   await run(supabase.rpc('erase_household', { target_household: h, confirm_name: confirmName }))
 }

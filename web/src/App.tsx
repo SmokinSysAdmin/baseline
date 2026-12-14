@@ -5,6 +5,8 @@ import { AppShell } from './app/AppShell'
 import { HouseholdGate, Splash } from './app/HouseholdGate'
 import { HomePage } from './features/home/HomePage'
 import { LedgerPage } from './features/ledger/LedgerPage'
+import { BanksPage } from './features/settings/BanksPage'
+import { SetupImportPage } from './features/settings/SetupImportPage'
 import { ImportPage } from './features/import/ImportPage'
 import { TransactionDetailPage } from './features/ledger/TransactionDetailPage'
 import { BudgetsPage } from './features/budgets/BudgetsPage'
@@ -33,6 +35,8 @@ function Routed() {
           <Route path="settings/accounts" element={<AccountsPage />} />
           <Route path="settings/categories" element={<CategoriesPage />} />
           <Route path="settings/recurring" element={<RecurringPage />} />
+          <Route path="settings/banks" element={<BanksPage />} />
+          <Route path="settings/import-setup" element={<SetupImportPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
