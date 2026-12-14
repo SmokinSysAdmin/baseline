@@ -7,7 +7,7 @@ export type DateFormat =
   | 'yyyy-MM-dd' // 2026-12-04
   | 'M/d/yyyy' // 12/4/2026 or 12/04/2026
   | 'd/M/yyyy' // 4/12/2026
-  | 'dd-MMM-yy' // 04-Dec-26
+  | 'dd-MMM-yy' // 04-Dec-26, or 04-Dec-2026
   | 'MMM d, yyyy' // Dec 4, 2026
 
 export const DATE_FORMATS: readonly DateFormat[] = ['yyyy-MM-dd', 'M/d/yyyy', 'd/M/yyyy', 'dd-MMM-yy', 'MMM d, yyyy']

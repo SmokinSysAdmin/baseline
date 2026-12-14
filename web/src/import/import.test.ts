@@ -95,6 +95,14 @@ describe('the five built-in banks', () => {
         .toEqual(want.lines.map(({ date, amount, fingerprint }) => ({ date, amount, fingerprint })))
     })
 
+  it('reads an RCU file whose dates Excel rewrote with the full year', async () => {
+    const plain = readCSV(rcu)
+    const fullYear = plain.map((r) => [r[0].replace(/-(\d{2})$/, '-20$1'), ...r.slice(1)])
+    expect(fullYear[0][0]).toMatch(/-20\d{2}$/)
+    const result = await parseRows(fullYear, detectPreset(fullYear)!.mapping)
+    expect(result.lines).toEqual(expected['rcu.csv'].lines)
+  })
+
   it('reads an RCU file that still has the account number in its first column', async () => {
     const plain = readCSV(rcu)
     const withAccount = plain.map((r) => ['000012345678-002-cheq -00001', ...r])

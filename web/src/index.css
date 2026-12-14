@@ -246,10 +246,12 @@ hr { border: 0; border-top: 1px solid var(--hairline); width: 100%; margin: 4px 
 .mapper-options { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-end; }
 .mapper-options label:not(.check) { display: flex; flex-direction: column; gap: 4px; }
 .mapper-scroll { padding: 0; overflow-x: auto; }
-.mapper { border-collapse: collapse; font-size: 13px; min-width: 100%; }
-.mapper th, .mapper td { padding: 6px 10px; text-align: left; border-bottom: 1px solid var(--hairline); white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
-.mapper thead tr:first-child th { padding: 8px 6px; }
-.mapper select { font-size: 13px; padding: 4px 6px; min-width: 120px; }
+/* Fixed layout: every column shares the width, so the whole file fits without scrolling sideways. */
+.mapper { border-collapse: collapse; font-size: 13px; width: 100%; table-layout: fixed; }
+.mapper th, .mapper td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--hairline); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mapper thead tr:first-child th { padding: 8px 4px; }
+.mapper select { font-size: 13px; padding: 4px 4px; width: 100%; min-width: 0; }
+@media (max-width: 760px) { .mapper { table-layout: auto; } .mapper select { min-width: 110px; } }
 .mapper-names th { font-weight: 600; color: var(--text-2); }
 .mapper .role-ignore { color: var(--text-3); }
 .mapper td.role-ignore { opacity: 0.55; }

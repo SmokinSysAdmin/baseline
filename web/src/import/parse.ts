@@ -54,9 +54,11 @@ export function parseDate(text: string, format: DateFormat): string | null {
       match = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
       return match ? validDate(+match[3], +match[2], +match[1]) : null
     case 'dd-MMM-yy': {
-      match = s.match(/^(\d{1,2})-([A-Za-z]{3})-(\d{2})$/)
+      // Also 09-Dec-2026: Excel writes the year in full when it saves the file again.
+      match = s.match(/^(\d{1,2})-([A-Za-z]{3})-(\d{2}|\d{4})$/)
       const month = match ? MONTHS.indexOf(match[2].toLowerCase()) + 1 : 0
-      return match && month ? validDate(2000 + +match[3], month, +match[1]) : null
+      const year = match ? (match[3].length === 2 ? 2000 + +match[3] : +match[3]) : 0
+      return match && month ? validDate(year, month, +match[1]) : null
     }
     case 'MMM d, yyyy': {
       match = s.match(/^([A-Za-z]{3})[a-z]*\.? (\d{1,2}), (\d{4})$/)

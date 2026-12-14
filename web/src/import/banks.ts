@@ -17,11 +17,19 @@ export function banksMatching(rows: string[][], banks: readonly ImportProfile[])
   return banks.filter((b) => b.headerSignature === headerSignature(rows, b.mapping.hasHeader))
 }
 
-/** Whether a saved layout can read this file at all. */
-export function layoutFits(mapping: ImportMapping, rows: string[][]): boolean {
-  if (Math.max(...columnsUsed(mapping)) >= fileWidth(rows)) return false
-  return previewRows(rows, mapping, 20).some((p) => p.ok)
+/** Why a saved layout can't read this file, or null when it can. */
+export function whyNotFit(mapping: ImportMapping, rows: string[][]): string | null {
+  const needed = Math.max(...columnsUsed(mapping)) + 1
+  const width = fileWidth(rows)
+  if (needed > width) return `It reads ${needed} columns, and this file has ${width}.`
+  const preview = previewRows(rows, mapping, 20)
+  if (preview.some((p) => p.ok)) return null
+  const first = preview.find((p) => !p.ok && !p.quiet)
+  return first && !first.ok ? first.reason : 'None of the first lines could be read.'
 }
+
+/** Whether a saved layout can read this file at all. */
+export const layoutFits = (mapping: ImportMapping, rows: string[][]): boolean => whyNotFit(mapping, rows) === null
 
 /** A new bank starts from a built-in bank this file looks like, or from Baseline's guess. */
 export function startingDraft(rows: string[][]): { draft: LayoutDraft; from: string; name: string } {

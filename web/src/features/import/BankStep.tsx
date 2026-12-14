@@ -4,7 +4,7 @@ import { ErrorText, Field } from '../../components/forms'
 import { createBank, updateBank, type ImportProfile } from '../../data/imports'
 import { describeError } from '../../data/mutations'
 import { draftFromGuess, draftFromMapping, mappingFromRoles, type LayoutDraft } from '../../import/columns'
-import { banksMatching, GUESS, layoutFits, NEW_BANK, presetLabel, startingDraft } from '../../import/banks'
+import { banksMatching, GUESS, NEW_BANK, presetLabel, startingDraft, whyNotFit } from '../../import/banks'
 import { headerSignature } from '../../import/parse'
 import { BANK_PRESETS } from '../../import/presets'
 import { ColumnMapper } from './ColumnMapper'
@@ -105,14 +105,14 @@ export function BankStep({ householdID, rows, banks, choice, accountID, currency
       </p>
 
       {bank && !draft && (
-        layoutFits(bank.mapping, rows) ? (
+        whyNotFit(bank.mapping, rows) === null ? (
           <p>
             Reading this file with <strong>{bank.name}</strong>'s columns.{' '}
             <button className="btn quiet small" onClick={() => setDraft(draftFromMapping(bank.mapping, rows))}>Edit columns</button>
           </p>
         ) : (
           <p className="banner error">
-            This file doesn't match <strong>{bank.name}</strong>'s columns.{' '}
+            This file doesn't match <strong>{bank.name}</strong>'s columns: {whyNotFit(bank.mapping, rows)}{' '}
             <button className="btn quiet small" onClick={() => setDraft(draftFromMapping(bank.mapping, rows))}>Fix the columns</button>
           </p>
         )

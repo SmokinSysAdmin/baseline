@@ -8,7 +8,7 @@ const FORMAT_LABELS: Record<DateFormat, string> = {
   'yyyy-MM-dd': '2026-12-04',
   'M/d/yyyy': '12/4/2026 (month first)',
   'd/M/yyyy': '4/12/2026 (day first)',
-  'dd-MMM-yy': '04-Dec-26',
+  'dd-MMM-yy': '04-Dec-26 or 04-Dec-2026',
   'MMM d, yyyy': 'Dec 4, 2026',
 }
 
@@ -31,6 +31,12 @@ export function ColumnMapper({ rows, draft, currency, onChange }: {
   const sample = rows.slice(options.hasHeader ? 1 : 0, (options.hasHeader ? 1 : 0) + SAMPLE_ROWS)
   const result = mappingFromRoles(roles, options)
   const hasSingleAmount = roles.includes('amount')
+  // Descriptions get the room; a column with nothing in it gets little.
+  const weights = roles.map((role, c) => {
+    if (role === 'description') return 3
+    return sample.some((cells) => cells[c]?.trim()) ? 1 : 0.6
+  })
+  const total = weights.reduce((a, b) => a + b, 0)
 
   const setRole = (column: number, role: ColumnRole) => {
     const next = [...roles]
@@ -71,6 +77,7 @@ export function ColumnMapper({ rows, draft, currency, onChange }: {
 
       <div className="mapper-scroll card">
         <table className="mapper">
+          <colgroup>{weights.map((w, c) => <col key={c} style={{ width: `${(100 * w) / total}%` }} />)}</colgroup>
           <thead>
             <tr>
               {roles.map((role, c) => (
@@ -120,7 +127,9 @@ export function ColumnMapper({ rows, draft, currency, onChange }: {
               ))}
             </tbody>
           </table>
-          <p className="muted small">Money out shows as −, money in as +. If that's backwards, tick "Purchases are positive numbers".</p>
+          <p className="muted small">
+            Money out shows as −, money in as +.{hasSingleAmount && <> If that's backwards, tick "Purchases are positive numbers in this file".</>}
+          </p>
         </div>
       ) : (
         <ul className="banner mapper-problems">{result.problems.map((p) => <li key={p}>{p}</li>)}</ul>
