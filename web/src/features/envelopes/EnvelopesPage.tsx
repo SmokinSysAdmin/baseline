@@ -109,26 +109,31 @@ export function EnvelopesPage() {
 function EnterAmounts({ envelopes, currency, onDone }: { envelopes: Envelope[]; currency: string; onDone: () => void }) {
   const { household } = useHousehold()
   const { busy, error, setError, run } = useAction()
-  const [values, setValues] = useState<Record<string, string>>(() =>
+  // What each box showed when the form opened. Only boxes changed from that
+  // are saved, so a balance that moved meanwhile (a line reconciled, another
+  // device) is never overwritten with the figure shown earlier.
+  const [initial] = useState<Record<string, string>>(() =>
     Object.fromEntries(envelopes.map((e) => [e.category.id, e.available === null ? '' : toInput(e.available)])))
+  const [values, setValues] = useState(initial)
 
   function save() {
     const changes: { categoryID: string; amount: number }[] = []
     for (const e of envelopes) {
       const text = values[e.category.id]?.trim() ?? ''
-      if (text === '') continue
+      if (text === '' || text === initial[e.category.id]) continue
       const amount = parseSignedAmount(text)
       if (amount === null) return setError(`Enter ${e.category.name}'s amount as a number, like 250 or 250.00.`)
-      if (amount !== e.available) changes.push({ categoryID: e.category.id, amount })
+      changes.push({ categoryID: e.category.id, amount })
     }
+    if (changes.length === 0) return onDone()
     run(() => setEnvelopeAmounts(household.id, changes, localDay(new Date())), onDone)
   }
 
   return (
     <section className="section stack">
       <p className="muted">
-        Type what's in each envelope right now. Spending from tomorrow on comes out of these amounts; spending up to today
-        is treated as already accounted for. Leave an envelope empty to skip it. A negative amount means it's overspent.
+        Type what's in each envelope right now. Spending dated after today comes out of these amounts; spending dated
+        today or earlier is treated as already accounted for. Leave an envelope empty to skip it. A negative amount means it's overspent.
       </p>
       <div className="list card">
         {envelopes.map((e) => (

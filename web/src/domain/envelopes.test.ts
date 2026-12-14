@@ -94,3 +94,9 @@ it('reads an overspent amount typed with a minus', async () => {
   expect(parseSignedAmount('755')).toBe(75500)
   expect(parseSignedAmount('abc')).toBeNull()
 })
+
+it('orders entries saved at the same moment the same way everywhere: the start first', () => {
+  const at = '2026-12-15T15:00:00'
+  const env = envelopeFor(groceries, [adjust(500, at), start(1000, '2026-12-15', at)], [])
+  expect(env.available).toBe(1500)
+})

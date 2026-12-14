@@ -332,11 +332,19 @@ export async function undoEnvelopeEntry(h: string, entry: { id: string; moveID: 
 }
 
 /** Marks lines as reconciled (checked against the bank) or not. Envelopes only count reconciled lines. */
-export async function setReconciled(h: string, ids: readonly string[], isReconciled: boolean): Promise<void> {
+export async function setReconciled(h: string, ids: readonly string[], isReconciled: boolean): Promise<number> {
+  let done = 0
   for (let i = 0; i < ids.length; i += 100) {
-    await run(supabase.from('transactions').update({ is_reconciled: isReconciled })
-      .eq('household_id', h).in('id', ids.slice(i, i + 100)))
+    try {
+      const rows = await run(supabase.from('transactions').update({ is_reconciled: isReconciled })
+        .eq('household_id', h).in('id', ids.slice(i, i + 100)).select('id'))
+      done += (rows as unknown[]).length
+    } catch (e) {
+      if (done === 0) throw e
+      fail([`${done} of ${ids.length} lines were changed before something went wrong. Try the rest again.`])
+    }
   }
+  return done
 }
 
 export async function eraseHousehold(h: string, confirmName: string): Promise<void> {

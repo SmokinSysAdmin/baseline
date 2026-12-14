@@ -32,12 +32,19 @@ export function LedgerPage() {
     setParams(next, { replace: true })
   }
 
+  // Only ticked lines still on screen count, so a filter can't hide what gets marked.
+  const visibleIDs = useMemo(() => visible.map((t) => t.id), [visible])
+  const ticked = visibleIDs.filter((id) => selected.has(id))
+
   function toggle(id: string, shiftKey: boolean) {
-    const next = new Set(selected)
-    if (shiftKey && anchor) {
-      const ids = visible.map((t) => t.id)
-      const [a, b] = [ids.indexOf(anchor), ids.indexOf(id)].sort((x, y) => x - y)
-      if (a >= 0) ids.slice(a, b + 1).forEach((x) => next.add(x))
+    const next = new Set(ticked)
+    const from = anchor ? visibleIDs.indexOf(anchor) : -1
+    if (shiftKey && from >= 0) {
+      const to = visibleIDs.indexOf(id)
+      const [a, b] = from < to ? [from, to] : [to, from]
+      // A range takes the state of the line it starts from.
+      const value = next.has(anchor!)
+      visibleIDs.slice(a, b + 1).forEach((x) => (value ? next.add(x) : next.delete(x)))
     } else if (next.has(id)) next.delete(id)
     else next.add(id)
     setSelected(next)
@@ -45,8 +52,7 @@ export function LedgerPage() {
   }
 
   function mark(value: boolean) {
-    const ids = [...selected].filter((id) => visible.some((t) => t.id === id))
-    run(() => setReconciled(household.id, ids, value), () => setSelected(new Set()))
+    run(() => setReconciled(household.id, ticked, value), () => setSelected(new Set()))
   }
 
   const stopSelecting = () => { setSelecting(false); setSelected(new Set()); setAnchor(null) }
@@ -91,14 +97,14 @@ export function LedgerPage() {
       {selecting && (
         <div className="toolbar card reconcile-bar">
           <span>
-            {selected.size} selected.{' '}
+            {ticked.length} selected.{' '}
             <button className="btn link" onClick={() => setSelected(new Set(visible.map((t) => t.id)))}>Select all {visible.length} shown</button>
-            {selected.size > 0 && <> · <button className="btn link" onClick={() => setSelected(new Set())}>Clear</button></>}
+            {ticked.length > 0 && <> · <button className="btn link" onClick={() => setSelected(new Set())}>Clear</button></>}
             <span className="muted small"> Shift-click to tick a range. Envelopes only count reconciled lines.</span>
           </span>
           <span className="row gap">
-            <button className="btn quiet" onClick={() => mark(false)} disabled={busy || selected.size === 0}>Mark not reconciled</button>
-            <button className="btn primary" onClick={() => mark(true)} disabled={busy || selected.size === 0}>
+            <button className="btn quiet" onClick={() => mark(false)} disabled={busy || ticked.length === 0}>Mark not reconciled</button>
+            <button className="btn primary" onClick={() => mark(true)} disabled={busy || ticked.length === 0}>
               {busy ? 'Saving…' : 'Mark reconciled'}
             </button>
           </span>

@@ -49,7 +49,11 @@ export const isEnvelope = (c: Category): boolean => c.kind !== 'income' && !c.is
 export function envelopeFor(category: Category, entries: readonly EnvelopeEntry[], transactions: readonly Transaction[]): Envelope {
   const mine = entries
     .filter((e) => e.categoryID === category.id)
-    .sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime())
+    // Ties (one save, or clocks that agree to the millisecond) are broken the
+    // same way on every device: a start before an adjustment, then by id.
+    .sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime()
+      || (a.kind === b.kind ? 0 : a.kind === 'start' ? -1 : 1)
+      || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   const startAt = mine.map((e) => e.kind).lastIndexOf('start')
   const empty: Envelope = { category, available: null, asOf: null, startAmount: 0, added: 0, spent: 0, refunded: 0, history: [] }
   if (startAt < 0) return empty
