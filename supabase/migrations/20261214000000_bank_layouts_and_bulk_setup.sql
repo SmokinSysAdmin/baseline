@@ -15,14 +15,15 @@ alter table public.import_profiles
   drop constraint import_profiles_household_id_header_signature_key;
 
 -- Layouts saved before this had names chosen without telling anyone, so two
--- can share one ("Bank file"). Number the later ones rather than refuse.
+-- can share one ("Bank file"). The later ones get part of their id added,
+-- which no other name can already hold, rather than a number that might.
 with numbered as (
   select id, name,
     row_number() over (partition by household_id, lower(trim(name)) order by created_at, id) as n
   from public.import_profiles
 )
 update public.import_profiles p
-set name = left(trim(numbered.name), 74) || ' (' || numbered.n || ')'
+set name = left(trim(numbered.name), 66) || ' (' || left(numbered.id::text, 8) || ')'
 from numbered
 where p.id = numbered.id and numbered.n > 1;
 
@@ -68,6 +69,10 @@ begin
   end if;
   if jsonb_array_length(new_accounts) + jsonb_array_length(new_categories) = 0 then
     raise exception 'There is nothing to import.' using errcode = 'P0001';
+  end if;
+  -- 500 real rows are well under this; it stops one request carrying huge text.
+  if pg_column_size(new_accounts) + pg_column_size(new_categories) > 1048576 then
+    raise exception 'This import is too large. Split it into smaller files.' using errcode = 'P0001';
   end if;
   if jsonb_array_length(new_accounts) > 500 or jsonb_array_length(new_categories) > 500 then
     raise exception 'Import at most 500 accounts and 500 categories at a time.' using errcode = 'P0001';

@@ -69,8 +69,9 @@ export function BankStep({ householdID, rows, banks, choice, accountID, currency
       } else {
         id = await createBank(householdID, { name, headerSignature: signature, mapping: result.mapping, accountID })
       }
-      setDraft(null)
+      // Only after the list holds the new columns, so nothing is read with the old ones.
       await onSaved(id)
+      setDraft(null)
     } catch (e) {
       setError(describeError(e))
     } finally {
@@ -83,7 +84,8 @@ export function BankStep({ householdID, rows, banks, choice, accountID, currency
   return (
     <div className="stack">
       <Field label="Which bank is this file from?">
-        <select value={choice} onChange={(e) => choose(e.target.value)}>
+        <select value={choice} onChange={(e) => choose(e.target.value)} aria-required>
+          {choice === '' && <option value="">Choose… (more than one of your banks fits this file)</option>}
           {matching.length > 0 && (
             <optgroup label="Looks like this file">
               {matching.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}

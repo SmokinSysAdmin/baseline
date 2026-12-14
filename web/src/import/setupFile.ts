@@ -101,7 +101,8 @@ export function readAccountsFile(rows: string[][], context: SetupContext): Setup
       return c < 0 ? '' : (cells[c] ?? '').trim()
     }
     const problems: string[] = []
-    const type = ACCOUNT_TYPES[at(['type', 'kind', 'account type']).toLowerCase()]
+    const typeWord = at(['type', 'kind', 'account type']).toLowerCase()
+    const type = Object.hasOwn(ACCOUNT_TYPES, typeWord) ? ACCOUNT_TYPES[typeWord] : undefined
     if (!type) problems.push('Type must be Bank, Card or Cash.')
     const balanceText = at(['opening balance', 'balance', 'opening'])
     const balance = parseAmount(balanceText)
@@ -129,7 +130,8 @@ export function readCategoriesFile(rows: string[][], context: SetupContext): Set
   const nameWords = ['name', 'category name', 'category']
   return readRows(rows, context, nameWords, (cells, headers, index) => {
     const typeAt = column(headers, ['type', 'kind', 'category type'])
-    const kind = CATEGORY_TYPES[(typeAt < 0 ? '' : cells[typeAt] ?? '').trim().toLowerCase()]
+    const typeWord = (typeAt < 0 ? '' : cells[typeAt] ?? '').trim().toLowerCase()
+    const kind = Object.hasOwn(CATEGORY_TYPES, typeWord) ? CATEGORY_TYPES[typeWord] : undefined
     const problems: string[] = []
     if (!kind) problems.push('Type must be Spending, Income or Both.')
     const draft: CategoryDraft = {

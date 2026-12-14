@@ -87,3 +87,14 @@ describe('preview', () => {
     ])
   })
 })
+
+describe('guessing money out and money in from a sample with only purchases', () => {
+  it('pairs the part-filled column with the empty one beside it', () => {
+    const rows = [
+      ['09-Dec-26', 'Online Transfer DR', '625', '', '10137.13'],
+      ['08-Dec-26', 'Grocery Store Purchase', '42.5', '', '10762.13'],
+      ['07-Dec-26', 'Fee', '', '', '10804.63'],
+    ]
+    expect(guessFromContent(rows).roles).toEqual(['date', 'description', 'moneyOut', 'moneyIn', 'balance'])
+  })
+})

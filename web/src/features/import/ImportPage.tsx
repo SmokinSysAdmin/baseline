@@ -54,10 +54,13 @@ export function ImportPage() {
     try {
       const rows = readCSV(await chosen.text())
       if (rows.length === 0) return setError('This file has no lines in it.')
-      const best = banksMatching(rows, profiles ?? []).find((b) => layoutFits(b.mapping, rows))
+      // Pick the bank only when exactly one saved bank reads this file. Files
+      // without column names are told apart only by their column count, so
+      // two banks can match; then the person chooses.
+      const fitting = banksMatching(rows, profiles ?? []).filter((b) => layoutFits(b.mapping, rows))
       setFile({ name: chosen.name, rows })
-      setBankChoice(best?.id ?? NEW_BANK)
-      remember(best)
+      setBankChoice(fitting.length === 1 ? fitting[0].id : fitting.length === 0 ? NEW_BANK : '')
+      if (fitting.length === 1 && !accountID) remember(fitting[0])
     } catch (e) {
       setError(e instanceof CSVError ? e.message : "This file couldn't be read as a CSV file.")
     }

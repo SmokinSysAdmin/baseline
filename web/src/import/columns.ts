@@ -134,10 +134,14 @@ export function guessFromContent(rows: readonly string[][]): ContentGuess {
 
   const numeric: number[] = []
   const text: number[] = []
+  const empty = new Set<number>()
   columns.forEach((values, c) => {
     if (c === dateColumn) return
     const filled = values.filter(Boolean)
-    if (filled.length === 0) return
+    if (filled.length === 0) {
+      empty.add(c)
+      return
+    }
     if (filled.every((v) => parseAmount(v) !== null)) numeric.push(c)
     else text.push(c)
   })
@@ -151,6 +155,12 @@ export function guessFromContent(rows: readonly string[][]): ContentGuess {
 
   const isFull = (c: number) => columns[c].every(Boolean)
   const sparse = numeric.filter((c) => !isFull(c))
+  // Money out and money in, where the sample happens to hold only one kind:
+  // one part-filled column beside an empty one. Money out comes first.
+  if (sparse.length === 1 && (empty.has(sparse[0] + 1) || empty.has(sparse[0] - 1))) {
+    const pair = empty.has(sparse[0] + 1) ? [sparse[0], sparse[0] + 1] : [sparse[0] - 1, sparse[0]]
+    sparse.splice(0, 1, ...pair)
+  }
   if (sparse.length >= 2) {
     roles[sparse[0]] = 'moneyOut'
     roles[sparse[1]] = 'moneyIn'
