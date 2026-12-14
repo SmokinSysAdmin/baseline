@@ -60,5 +60,13 @@ export function parseAmount(text: string): number | null {
   return Number.isSafeInteger(minor) ? minor : null
 }
 
+/** Like parseAmount, but a leading minus (an overspent envelope) is allowed. */
+export function parseSignedAmount(text: string): number | null {
+  const trimmed = text.trim()
+  const negative = trimmed.startsWith('-') || trimmed.startsWith('\u2212')
+  const value = parseAmount(negative ? trimmed.slice(1) : trimmed)
+  return value === null ? null : negative ? -value : value
+}
+
 /** Minor units as an editable string, e.g. 1250 → "12.50". */
 export const toInput = (minorUnits: number): string => (minorUnits / DIVISOR).toFixed(SCALE)

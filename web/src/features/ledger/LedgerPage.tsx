@@ -1,18 +1,55 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useHousehold } from '../../app/HouseholdContext'
+import { ErrorText, useAction } from '../../components/forms'
 import { Balance, EmptyState, PageHeader } from '../../components/ui'
+import { setReconciled } from '../../data/mutations'
 import { applyFilter, emptyCriteria, groupByDay, type FilterCriteria } from '../../domain/ledger'
 import type { TransactionKind } from '../../domain/types'
 import { formatDay } from '../../lib/format'
 import { TransactionRow } from './TransactionRow'
 import { NewEntryButton } from './NewEntryButton'
 
+type ReconciledFilter = '' | 'yes' | 'no'
+
 export function LedgerPage() {
-  const { ledger } = useHousehold()
+  const { household, ledger } = useHousehold()
+  const [params, setParams] = useSearchParams()
+  const reconciled = (['yes', 'no'].includes(params.get('reconciled') ?? '') ? params.get('reconciled') : '') as ReconciledFilter
   const [criteria, setCriteria] = useState<FilterCriteria>(emptyCriteria)
-  const sections = useMemo(() => groupByDay(applyFilter(criteria, ledger.transactions)), [criteria, ledger.transactions])
+  const visible = useMemo(() => applyFilter(criteria, ledger.transactions)
+    .filter((t) => reconciled === '' || t.isReconciled === (reconciled === 'yes')), [criteria, ledger.transactions, reconciled])
+  const sections = useMemo(() => groupByDay(visible), [visible])
   const currency = ledger.accounts[0]?.currencyCode ?? 'USD'
+  const [selecting, setSelecting] = useState(false)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [anchor, setAnchor] = useState<string | null>(null)
+  const { busy, error, run } = useAction()
+
+  const setReconciledFilter = (value: ReconciledFilter) => {
+    const next = new URLSearchParams(params)
+    if (value) next.set('reconciled', value); else next.delete('reconciled')
+    setParams(next, { replace: true })
+  }
+
+  function toggle(id: string, shiftKey: boolean) {
+    const next = new Set(selected)
+    if (shiftKey && anchor) {
+      const ids = visible.map((t) => t.id)
+      const [a, b] = [ids.indexOf(anchor), ids.indexOf(id)].sort((x, y) => x - y)
+      if (a >= 0) ids.slice(a, b + 1).forEach((x) => next.add(x))
+    } else if (next.has(id)) next.delete(id)
+    else next.add(id)
+    setSelected(next)
+    setAnchor(id)
+  }
+
+  function mark(value: boolean) {
+    const ids = [...selected].filter((id) => visible.some((t) => t.id === id))
+    run(() => setReconciled(household.id, ids, value), () => setSelected(new Set()))
+  }
+
+  const stopSelecting = () => { setSelecting(false); setSelected(new Set()); setAnchor(null) }
 
   const setKind = (kind: TransactionKind | '') =>
     setCriteria({ ...criteria, kinds: new Set(kind ? [kind] : []) })
@@ -21,7 +58,12 @@ export function LedgerPage() {
 
   return (
     <>
-      <PageHeader title="Ledger" actions={<><Link className="btn quiet" to="/import">Import from bank</Link><NewEntryButton /></>} />
+      <PageHeader title="Ledger" actions={<>
+        <button className="btn quiet" onClick={() => (selecting ? stopSelecting() : setSelecting(true))}>
+          {selecting ? 'Done reconciling' : 'Reconcile'}
+        </button>
+        <Link className="btn quiet" to="/import">Import from bank</Link><NewEntryButton />
+      </>} />
       <div className="filters">
         <input
           type="search" placeholder="Search payee or note" aria-label="Search payee or note"
@@ -40,7 +82,29 @@ export function LedgerPage() {
           <option value="">All categories</option>
           {ledger.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
+        <select aria-label="Reconciled" value={reconciled} onChange={(e) => setReconciledFilter(e.target.value as ReconciledFilter)}>
+          <option value="">Reconciled or not</option>
+          <option value="no">Not reconciled</option>
+          <option value="yes">Reconciled</option>
+        </select>
       </div>
+      {selecting && (
+        <div className="toolbar card reconcile-bar">
+          <span>
+            {selected.size} selected.{' '}
+            <button className="btn link" onClick={() => setSelected(new Set(visible.map((t) => t.id)))}>Select all {visible.length} shown</button>
+            {selected.size > 0 && <> · <button className="btn link" onClick={() => setSelected(new Set())}>Clear</button></>}
+            <span className="muted small"> Shift-click to tick a range. Envelopes only count reconciled lines.</span>
+          </span>
+          <span className="row gap">
+            <button className="btn quiet" onClick={() => mark(false)} disabled={busy || selected.size === 0}>Mark not reconciled</button>
+            <button className="btn primary" onClick={() => mark(true)} disabled={busy || selected.size === 0}>
+              {busy ? 'Saving…' : 'Mark reconciled'}
+            </button>
+          </span>
+        </div>
+      )}
+      <ErrorText message={error} />
 
       {sections.length === 0 ? (
         ledger.transactions.length === 0
@@ -54,7 +118,10 @@ export function LedgerPage() {
               <Balance value={s.net} currency={currency} className="small" />
             </div>
             <div className="list card">
-              {s.transactions.map((t) => <TransactionRow key={t.id} transaction={t} />)}
+              {s.transactions.map((t) => (
+                <TransactionRow key={t.id} transaction={t}
+                  selection={selecting ? { checked: selected.has(t.id), onToggle: (shift) => toggle(t.id, shift) } : undefined} />
+              ))}
             </div>
           </section>
         ))

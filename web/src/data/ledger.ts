@@ -2,10 +2,11 @@ import { useCallback } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import type { Account, Budget, Category, RecurringRule, Transaction } from '../domain/types'
+import type { EnvelopeEntry } from '../domain/envelopes'
 import {
-  ACCOUNT_COLUMNS, BUDGET_COLUMNS, CATEGORY_COLUMNS, LIMIT_COLUMNS, RULE_COLUMNS, TRANSACTION_COLUMNS,
-  toAccount, toBudgets, toCategory, toRule, toTransaction,
-  type AccountRow, type BudgetRow, type CategoryRow, type LimitRow, type RuleRow, type TransactionRow,
+  ACCOUNT_COLUMNS, BUDGET_COLUMNS, CATEGORY_COLUMNS, ENVELOPE_COLUMNS, LIMIT_COLUMNS, RULE_COLUMNS, TRANSACTION_COLUMNS,
+  toAccount, toBudgets, toCategory, toEnvelopeEntry, toRule, toTransaction,
+  type AccountRow, type BudgetRow, type CategoryRow, type EnvelopeRow, type LimitRow, type RuleRow, type TransactionRow,
 } from './rows'
 
 // The whole household ledger, read straight from Supabase. A family ledger
@@ -18,6 +19,7 @@ export interface Ledger {
   transactions: Transaction[]
   rules: RecurringRule[]
   budgets: Budget[]
+  envelopeEntries: EnvelopeEntry[]
   /** Occurrence keys of recurring postings already in the ledger. */
   postedKeys: Set<string>
 }
@@ -44,13 +46,14 @@ const byOrderThenName = <T extends { sortIndex: number; name: string }>(a: T, b:
   a.sortIndex - b.sortIndex || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
 
 export async function fetchLedger(householdID: string): Promise<Ledger> {
-  const [accountRows, categoryRows, transactionRows, ruleRows, budgetRows, limitRows] = await Promise.all([
+  const [accountRows, categoryRows, transactionRows, ruleRows, budgetRows, limitRows, envelopeRows] = await Promise.all([
     fetchAll<AccountRow>('accounts', ACCOUNT_COLUMNS, householdID),
     fetchAll<CategoryRow>('categories', CATEGORY_COLUMNS, householdID),
     fetchAll<TransactionRow>('transactions', TRANSACTION_COLUMNS, householdID),
     fetchAll<RuleRow>('recurring_rules', RULE_COLUMNS, householdID),
     fetchAll<BudgetRow>('budgets', BUDGET_COLUMNS, householdID),
     fetchAll<LimitRow>('budget_limits', LIMIT_COLUMNS, householdID),
+    fetchAll<EnvelopeRow>('envelope_entries', ENVELOPE_COLUMNS, householdID),
   ])
   const accounts = accountRows.map(toAccount).sort(byOrderThenName)
   const categories = categoryRows.map(toCategory).sort(byOrderThenName)
@@ -61,7 +64,8 @@ export async function fetchLedger(householdID: string): Promise<Ledger> {
     .sort((a, b) => b.date.getTime() - a.date.getTime() || (a.id.toUpperCase() < b.id.toUpperCase() ? 1 : -1))
   const rules = ruleRows.map(toRule).sort((a, b) => a.nextDueDate.getTime() - b.nextDueDate.getTime())
   const postedKeys = new Set(transactionRows.map((r) => r.occurrence_key).filter(Boolean))
-  return { accounts, categories, transactions, rules, budgets: toBudgets(budgetRows, limitRows, categoryMap), postedKeys }
+  return { accounts, categories, transactions, rules, budgets: toBudgets(budgetRows, limitRows, categoryMap),
+    envelopeEntries: envelopeRows.map(toEnvelopeEntry), postedKeys }
 }
 
 export const ledgerKey = (householdID: string) => ['ledger', householdID] as const

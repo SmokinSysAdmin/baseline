@@ -5,7 +5,7 @@ import { useHousehold } from './HouseholdContext'
 const TABS = [
   { to: '/', label: 'Home', icon: Home },
   { to: '/ledger', label: 'Ledger', icon: Inbox },
-  { to: '/budgets', label: 'Budgets', icon: Target },
+  { to: '/envelopes', label: 'Envelopes', icon: Target },
   { to: '/insights', label: 'Insights', icon: BarChart3 },
   { to: '/settings', label: 'Settings', icon: Settings },
 ]

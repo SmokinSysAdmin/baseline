@@ -1,3 +1,4 @@
+import type { EnvelopeEntry } from '../domain/envelopes'
 import type { Account, Budget, BudgetLimit, Category, RecurringRule, Transaction } from '../domain/types'
 import { isTransfer, TRANSACTION_KINDS, TRANSFER_LABEL, UNASSIGNED_ACCOUNT_NAME, UNCATEGORIZED } from '../domain/types'
 import { nextDueDate } from '../domain/recurrence'
@@ -35,6 +36,15 @@ export interface LimitRow {
 export const ACCOUNT_COLUMNS = 'id,name,kind,opening_balance_minor_units,currency_code,symbol_name,color_hex,sort_index,is_archived'
 export const CATEGORY_COLUMNS = 'id,name,kind,symbol_name,color_hex,is_system,sort_index,is_archived'
 export const TRANSACTION_COLUMNS = 'id,amount_minor_units,kind,date,note,payee,currency_code,origin_rule_id,account_id,category_id,occurrence_key,is_reconciled,import_fingerprint,transfer_peer_id'
+export const ENVELOPE_COLUMNS = 'id,category_id,kind,amount_minor_units,as_of,move_id,note,occurred_at'
+export interface EnvelopeRow {
+  id: string; category_id: string; kind: string; amount_minor_units: number; as_of: string | null
+  move_id: string | null; note: string | null; occurred_at: string
+}
+export const toEnvelopeEntry = (r: EnvelopeRow): EnvelopeEntry => ({
+  id: r.id, categoryID: r.category_id, kind: r.kind === 'start' ? 'start' : 'adjust', amount: Number(r.amount_minor_units),
+  asOf: r.as_of, moveID: r.move_id, note: r.note ?? '', occurredAt: new Date(r.occurred_at),
+})
 export const RULE_COLUMNS = 'id,name,amount_minor_units,kind,cadence,anchor_date,occurrence_index,next_due_date,end_date,is_active,auto_post,note,account_id,category_id'
 export const BUDGET_COLUMNS = 'id,name,start_year,start_month,end_year,end_month,repeats_monthly,total_limit_minor_units,color_hex,is_active,created_at'
 export const LIMIT_COLUMNS = 'id,budget_id,category_id,limit_minor_units,sort_index'

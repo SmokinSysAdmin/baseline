@@ -5,7 +5,7 @@ import { nextDueDate } from '../domain/recurrence'
 import type { Account } from '../domain/types'
 import { isTransfer } from '../domain/types'
 import {
-  messagesFor, validateAccount, validateBudget, validateCategory, validateRecurring, validateTransaction,
+  MAX_AMOUNT, messagesFor, validateAccount, validateBudget, validateCategory, validateRecurring, validateTransaction,
   type AccountDraft, type BudgetDraft, type CategoryDraft, type RecurringDraft, type TransactionDraft,
 } from '../domain/validation'
 import type { Ledger } from './ledger'
@@ -285,6 +285,58 @@ export async function importAccountsAndCategories(
     new_categories: categories.map(categoryColumns),
   }))
   return added as { accounts: number; categories: number }
+}
+
+// ------------------------------------------------------------------ envelopes
+
+const envelopeRow = (h: string, categoryID: string, kind: 'start' | 'adjust', amount: number,
+  extra: { asOf?: string; moveID?: string; note?: string } = {}) => ({
+  id: crypto.randomUUID(), household_id: h, category_id: categoryID, kind, amount_minor_units: amount,
+  as_of: extra.asOf ?? null, move_id: extra.moveID ?? null, note: extra.note?.trim().slice(0, 200) || null,
+})
+
+function checkAmount(amount: number) {
+  if (!Number.isInteger(amount) || Math.abs(amount) > MAX_AMOUNT) fail(['Enter a smaller amount.'])
+}
+
+/** Sets what is in each envelope today, in one save. Spending dated after `asOf` comes out of it. */
+export async function setEnvelopeAmounts(h: string, amounts: { categoryID: string; amount: number }[], asOf: string): Promise<void> {
+  if (amounts.length === 0) return
+  amounts.forEach((a) => checkAmount(a.amount))
+  await run(supabase.from('envelope_entries').insert(amounts.map((a) => envelopeRow(h, a.categoryID, 'start', a.amount, { asOf }))))
+}
+
+/** Adds money to an envelope (positive) or takes it out (negative). */
+export async function adjustEnvelope(h: string, categoryID: string, amount: number, note = ''): Promise<void> {
+  checkAmount(amount)
+  if (amount === 0) fail(['Enter an amount greater than zero.'])
+  await run(supabase.from('envelope_entries').insert(envelopeRow(h, categoryID, 'adjust', amount, { note })))
+}
+
+/** Moves money from one envelope to another; both halves are saved together or not at all. */
+export async function moveBetweenEnvelopes(h: string, fromID: string, toID: string, amount: number): Promise<void> {
+  checkAmount(amount)
+  if (amount <= 0) fail(['Enter an amount greater than zero.'])
+  if (fromID === toID) fail(['Choose a different envelope to move the money to.'])
+  const moveID = crypto.randomUUID()
+  await run(supabase.from('envelope_entries').insert([
+    envelopeRow(h, fromID, 'adjust', -amount, { moveID }),
+    envelopeRow(h, toID, 'adjust', amount, { moveID }),
+  ]))
+}
+
+/** Undoes an entry; for a move, both halves. */
+export async function undoEnvelopeEntry(h: string, entry: { id: string; moveID: string | null }): Promise<void> {
+  const request = supabase.from('envelope_entries').delete().eq('household_id', h)
+  await run(entry.moveID ? request.eq('move_id', entry.moveID) : request.eq('id', entry.id))
+}
+
+/** Marks lines as reconciled (checked against the bank) or not. Envelopes only count reconciled lines. */
+export async function setReconciled(h: string, ids: readonly string[], isReconciled: boolean): Promise<void> {
+  for (let i = 0; i < ids.length; i += 100) {
+    await run(supabase.from('transactions').update({ is_reconciled: isReconciled })
+      .eq('household_id', h).in('id', ids.slice(i, i + 100)))
+  }
 }
 
 export async function eraseHousehold(h: string, confirmName: string): Promise<void> {
