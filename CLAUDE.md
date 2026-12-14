@@ -489,3 +489,4 @@ Stage 3 grew. Besides CSV transaction import, the owner wants: bulk categorising
   - The RCU preset also reads files with the account number left in column A.
 - **The lock** on the setup import is still to come with envelope balances (step C).
 - Not fixed (LOW): a bank whose mapping no longer decodes is hidden from the Banks page. Description columns are saved in column order.
+- **Same day:** the website's first-run setup (`SetupWizard`) can import accounts and categories from the same CSV templates (`SetupFileImport`). Imported rows join the setup lists, where they can still be edited before saving. When categories are imported, the suggested starter categories are unticked. No migration was needed. The phone's first-run setup does not have this yet.
