@@ -90,8 +90,8 @@ select lives_ok(
   'a member saves a bank layout');
 select throws_ok(
   $$insert into import_profiles (id, household_id, name, header_signature, mapping)
-    values (gen_random_uuid(), current_setting('test.home')::uuid, 'Again', 'date|description|amount', '{}')$$,
-  '23505', null, 'one saved layout per header signature');
+    values (gen_random_uuid(), current_setting('test.home')::uuid, 'credit UNION', 'other', '{}')$$,
+  '23505', null, 'one saved bank per name (from 20261214: banks may share a layout)');
 select throws_ok(
   $$insert into import_profiles (id, household_id, name, header_signature, mapping)
     values (gen_random_uuid(), current_setting('test.home')::uuid, 'Array', 'x', '[1,2]')$$,
