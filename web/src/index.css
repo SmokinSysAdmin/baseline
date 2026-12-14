@@ -221,7 +221,8 @@ button.plain { background: none; border: 0; width: 100%; cursor: pointer; text-a
 hr { border: 0; border-top: 1px solid var(--hairline); width: 100%; margin: 4px 0; }
 
 /* Setup */
-.setup { width: min(640px, 100%); }
+.setup { width: min(720px, 100%); }
+.setup-account .check { white-space: nowrap; }
 .setup h1 { font-size: 24px; }
 .setup p { margin: 0; }
 .setup-account { display: grid; grid-template-columns: 1fr 140px 120px auto auto; gap: 8px; align-items: center; }

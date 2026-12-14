@@ -4,6 +4,7 @@ import { useHousehold } from '../../app/HouseholdContext'
 import { ErrorText, Field, useAction } from '../../components/forms'
 import { PageHeader, Section } from '../../components/ui'
 import { regionCurrency } from '../../domain/catalog'
+import { downloadText } from '../../lib/download'
 import { formatSigned } from '../../domain/money'
 import type { AccountDraft, CategoryDraft } from '../../domain/validation'
 import { importAccountsAndCategories } from '../../data/mutations'
@@ -20,15 +21,6 @@ const STATUS: Record<SetupRow<unknown>['status'], string> = {
   error: '',
 }
 const KIND_WORDS: Record<string, string> = { cash: 'Bank or cash', card: 'Card', expense: 'Spending', income: 'Income', both: 'Both' }
-
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
@@ -104,7 +96,7 @@ function SetupSection<Draft>({ title, noun, templateName, template, hint, read, 
     <Section title={title}>
       <div className="card stack">
         <div className="row gap" style={{ flexWrap: 'wrap', alignItems: 'flex-end' }}>
-          <button className="btn quiet" onClick={() => download(templateName, template)}>Download the {noun[1]} template</button>
+          <button className="btn quiet" onClick={() => downloadText(templateName, template)}>Download the {noun[1]} template</button>
           <Field label={`Your ${noun[1]} file (CSV)`} hint={hint}>
             <input key={inputKey} type="file" accept=".csv,text/csv" onChange={(e) => choose(e.target.files?.[0])} />
           </Field>

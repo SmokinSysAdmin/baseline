@@ -4,12 +4,21 @@ import { useHousehold } from '../../app/HouseholdContext'
 import { ErrorText, Field, useAction } from '../../components/forms'
 import { completeSetup } from '../../data/mutations'
 import { STARTER_CATEGORIES, currencyCodes, regionCurrency } from '../../domain/catalog'
-import { parseAmount } from '../../domain/money'
+import { parseAmount, toInput } from '../../domain/money'
 import type { AccountKind } from '../../domain/types'
 import type { AccountDraft, CategoryDraft } from '../../domain/validation'
 import { SymbolBadge } from '../../lib/icons'
+import { ACCOUNTS_TEMPLATE, CATEGORIES_TEMPLATE, readAccountsFile, readCategoriesFile } from '../../import/setupFile'
+import { SetupFileImport } from './SetupFileImport'
 
-interface AccountRow { name: string; kind: AccountKind; balance: string; owed: boolean }
+/** An account being set up. Ones from a file keep their own currency and icon. */
+interface AccountRow { name: string; kind: AccountKind; balance: string; owed: boolean; currency?: string; symbol?: string }
+
+const DEFAULT_ACCOUNT: AccountRow = { name: 'Cash', kind: 'cash', balance: '0.00', owed: false }
+const isUntouchedDefault = (rows: AccountRow[]) =>
+  rows.length === 1 && rows[0].name === DEFAULT_ACCOUNT.name && rows[0].kind === 'cash' && (parseAmount(rows[0].balance || '0') ?? 0) === 0
+
+const nameSet = (names: string[]) => new Set(names.map((n) => n.trim().toLowerCase()).filter(Boolean))
 
 const STEPS = ['Currency', 'Accounts', 'Categories', 'Done'] as const
 
@@ -19,10 +28,11 @@ export function SetupWizard() {
   const { busy, error, setError, run } = useAction()
   const [step, setStep] = useState(0)
   const [currency, setCurrency] = useState(regionCurrency)
-  const [accounts, setAccounts] = useState<AccountRow[]>([{ name: 'Cash', kind: 'cash', balance: '0.00', owed: false }])
+  const [accounts, setAccounts] = useState<AccountRow[]>([DEFAULT_ACCOUNT])
   const [picked, setPicked] = useState<Set<string>>(() => new Set(STARTER_CATEGORIES.map((c) => c.name)))
   const [custom, setCustom] = useState<CategoryDraft[]>([])
   const [newName, setNewName] = useState('')
+  const [startersCleared, setStartersCleared] = useState(false)
 
   const update = (i: number, change: Partial<AccountRow>) => setAccounts(accounts.map((a, j) => (j === i ? { ...a, ...change } : a)))
 
@@ -32,11 +42,18 @@ export function SetupWizard() {
       const minor = parseAmount(a.balance || '0')
       if (minor === null) return setError(`Enter ${a.name || 'each account'}'s balance as an amount, like 250.00.`)
       drafts.push({
-        name: a.name, kind: a.kind, openingBalance: a.owed ? -minor : minor, currencyCode: currency,
-        symbolName: a.kind === 'card' ? 'creditcard.fill' : 'banknote.fill', colorHex: a.kind === 'card' ? '#3C6296' : '#0F5257', sortIndex: 0,
+        name: a.name, kind: a.kind, openingBalance: a.owed ? -minor : minor, currencyCode: a.currency ?? currency,
+        symbolName: a.symbol ?? (a.kind === 'card' ? 'creditcard.fill' : 'banknote.fill'), colorHex: a.kind === 'card' ? '#3C6296' : '#0F5257', sortIndex: 0,
       })
     }
-    const categories = [...STARTER_CATEGORIES.filter((c) => picked.has(c.name)), ...custom]
+    // A name ticked in the starter list and also imported is saved once.
+    const seen = new Set<string>()
+    const categories = [...STARTER_CATEGORIES.filter((c) => picked.has(c.name)), ...custom].filter((c) => {
+      const key = c.name.trim().toLowerCase()
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
     run(() => completeSetup(household.id, drafts, categories))
   }
 
@@ -59,6 +76,16 @@ export function SetupWizard() {
           <>
             <h1>Where does your money live?</h1>
             <p className="muted">Add each account with what's in it today. For a card you owe money on, tick "I owe this".</p>
+            <SetupFileImport<AccountDraft>
+              noun={['account', 'accounts']} templateName="baseline-accounts.csv" template={ACCOUNTS_TEMPLATE}
+              read={(rows) => readAccountsFile(rows, { names: nameSet(isUntouchedDefault(accounts) ? [] : accounts.map((a) => a.name)), currency })}
+              onRows={(drafts) => {
+                const rows = drafts.map((d): AccountRow => ({
+                  name: d.name, kind: d.kind, balance: toInput(Math.abs(d.openingBalance)), owed: d.openingBalance < 0,
+                  currency: d.currencyCode, symbol: d.symbolName,
+                }))
+                setAccounts(isUntouchedDefault(accounts) ? rows : [...accounts, ...rows])
+              }} />
             {accounts.map((a, i) => (
               <div key={i} className="setup-account">
                 <input value={a.name} onChange={(e) => update(i, { name: e.target.value })} placeholder="Account name" aria-label="Account name" maxLength={80} />
@@ -82,6 +109,17 @@ export function SetupWizard() {
           <>
             <h1>Pick your categories</h1>
             <p className="muted">Untick any you won't use, and add your own. You can change them any time.</p>
+            <SetupFileImport<CategoryDraft>
+              noun={['category', 'categories']} templateName="baseline-categories.csv" template={CATEGORIES_TEMPLATE}
+              read={(rows) => readCategoriesFile(rows, { names: nameSet(custom.map((c) => c.name)), currency })}
+              onRows={(drafts) => {
+                setCustom([...custom, ...drafts.map((d, i) => ({ ...d, sortIndex: 30 + custom.length + i }))])
+                // Someone bringing their own list usually wants only theirs.
+                if (drafts.length && !startersCleared) { setPicked(new Set()); setStartersCleared(true) }
+              }} />
+            {startersCleared && (
+              <p className="muted small">Baseline's suggested categories were unticked so only yours are used. Tick any you'd like to keep.</p>
+            )}
             <div className="category-picks">
               {STARTER_CATEGORIES.map((c) => (
                 <label key={c.name} className="check">
@@ -98,6 +136,7 @@ export function SetupWizard() {
                 <label key={c.name} className="check">
                   <input type="checkbox" checked onChange={() => setCustom(custom.filter((x) => x !== c))} />
                   <SymbolBadge symbol={c.symbolName} color={c.colorHex} size={26} /> {c.name}
+                  <span className="muted small">{c.kind === 'income' ? 'income' : c.kind === 'both' ? 'income and spending' : ''}</span>
                 </label>
               ))}
             </div>
