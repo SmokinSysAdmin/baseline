@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Category, Transaction } from './types'
-import { envelopeFor, envelopeList, localDay, type EnvelopeEntry } from './envelopes'
+import { envelopeFor, envelopeList, leftToAssign, localDay, type EnvelopeEntry } from './envelopes'
 
 const category = (id: string, kind: Category['kind'] = 'expense', extra: Partial<Category> = {}): Category => ({
   id, name: id, kind, symbolName: 'tag.fill', colorHex: '#0F5257', sortIndex: 0, isSystem: false, isArchived: false, ...extra,
@@ -99,4 +99,25 @@ it('orders entries saved at the same moment the same way everywhere: the start f
   const at = '2026-12-15T15:00:00'
   const env = envelopeFor(groceries, [adjust(500, at), start(1000, '2026-12-15', at)], [])
   expect(env.available).toBe(1500)
+})
+
+describe('money left to put in envelopes', () => {
+  const fun = category('fun')
+  const gifts = category('gifts')
+
+  it('is net worth minus what is set aside', () => {
+    const list = envelopeList([groceries, fun], [start(1_132_500, '2026-12-01'), { ...start(23, '2026-12-01'), id: 'f', categoryID: 'fun' }], [])
+    expect(leftToAssign(1_132_525, list.envelopes)).toBe(2)
+  })
+
+  it('counts an overspent envelope as nothing set aside, and one with no amount yet as nothing', () => {
+    const list = envelopeList([groceries, fun, gifts],
+      [start(50_000, '2026-12-01'), { ...start(-4_000, '2026-12-01'), id: 'f', categoryID: 'fun' }], [])
+    expect(leftToAssign(60_000, list.envelopes)).toBe(10_000)
+  })
+
+  it('is negative when more is set aside than there is', () => {
+    const list = envelopeList([groceries], [start(50_000, '2026-12-01')], [])
+    expect(leftToAssign(40_000, list.envelopes)).toBe(-10_000)
+  })
 })

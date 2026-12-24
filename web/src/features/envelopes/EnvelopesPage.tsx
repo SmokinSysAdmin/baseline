@@ -3,11 +3,13 @@ import { Link } from 'react-router'
 import { useHousehold } from '../../app/HouseholdContext'
 import { ErrorText, useAction } from '../../components/forms'
 import { Balance, EmptyState, PageHeader } from '../../components/ui'
+import { totalsByCurrency } from '../../domain/calculators'
 import { envelopeList, localDay, type Envelope } from '../../domain/envelopes'
 import { formatSigned, parseSignedAmount, toInput } from '../../domain/money'
 import { setEnvelopeAmounts } from '../../data/mutations'
 import { SymbolBadge } from '../../lib/icons'
 import { EnvelopeDialog, EnvelopeHistory, type DialogMode } from './EnvelopeDialogs'
+import { LeftToAssign } from './LeftToAssign'
 
 const dayLabel = (day: string) =>
   new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
@@ -30,6 +32,10 @@ export function EnvelopesPage() {
   )
   const currency = ledger.accounts[0]?.currencyCode ?? 'USD'
   const unreconciled = ledger.transactions.filter((t) => !t.isReconciled).length
+  const netWorth = useMemo(
+    () => totalsByCurrency(ledger.accounts, ledger.transactions).get(currency) ?? 0,
+    [ledger.accounts, ledger.transactions, currency],
+  )
   const [entering, setEntering] = useState(false)
   const [dialog, setDialog] = useState<{ mode: DialogMode; envelope: Envelope } | null>(null)
   const [open, setOpen] = useState<string | null>(null)
@@ -55,6 +61,7 @@ export function EnvelopesPage() {
           Money stays in an envelope from month to month. Spending comes out once its line is reconciled.
           {unreconciled > 0 && <> <Link to="/ledger?reconciled=no">{unreconciled} {unreconciled === 1 ? 'line is' : 'lines are'} waiting to be reconciled</Link>.</>}
         </span>
+        <LeftToAssign netWorth={netWorth} envelopes={list.envelopes} currency={currency} detailed />
       </section>
 
       {entering ? (

@@ -88,3 +88,11 @@ export function envelopeList(
   const envelopes = categories.filter(isEnvelope).map((c) => envelopeFor(c, entries, transactions))
   return { envelopes, total: envelopes.reduce((sum, e) => sum + (e.available ?? 0), 0) }
 }
+
+/**
+ * Zero-based budgeting: money not yet given a job, net worth minus what is
+ * set aside in envelopes. An overspent envelope counts as nothing set aside,
+ * not as a negative, so the overspending has to be covered from here.
+ */
+export const leftToAssign = (netWorth: number, envelopes: readonly Envelope[]): number =>
+  netWorth - envelopes.reduce((sum, e) => sum + Math.max(e.available ?? 0, 0), 0)

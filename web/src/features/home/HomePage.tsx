@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useHousehold } from '../../app/HouseholdContext'
 import { Amount, Balance, EmptyState, PageHeader, Section } from '../../components/ui'
@@ -9,6 +9,8 @@ import { SymbolBadge } from '../../lib/icons'
 import { formatDate, formatDay } from '../../lib/format'
 import { TransactionRow } from '../ledger/TransactionRow'
 import { NewEntryButton } from '../ledger/NewEntryButton'
+import { envelopeList } from '../../domain/envelopes'
+import { LeftToAssign } from '../envelopes/LeftToAssign'
 
 export function HomePage() {
   const { ledger } = useHousehold()
@@ -26,6 +28,10 @@ export function HomePage() {
   for (const [currency, value] of unassigned) if (value === 0) unassigned.delete(currency)
 
   const homeCurrency = accounts[0]?.currencyCode ?? 'USD'
+  const envelopes = useMemo(
+    () => envelopeList(ledger.categories, ledger.envelopeEntries, ledger.transactions).envelopes,
+    [ledger.categories, ledger.envelopeEntries, ledger.transactions],
+  )
   const month = cashflow(ledger.transactions, rangeFor('month', now))
   const upcoming = ledger.rules.filter((r) => r.isActive).slice(0, 5)
   const recent = ledger.transactions.slice(0, 6)
@@ -44,6 +50,7 @@ export function HomePage() {
             <p className="muted small">Plus money in entries with no account, listed under Accounts.</p>
           )}
           {totals.size > 1 && <p className="muted small">Each currency is totalled separately; nothing is converted.</p>}
+          <LeftToAssign netWorth={totals.get(homeCurrency) ?? 0} envelopes={envelopes} currency={homeCurrency} />
         </div>
         <div className="card">
           <span className="muted small">This month</span>
