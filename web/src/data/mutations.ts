@@ -260,16 +260,28 @@ export async function createInvite(h: string): Promise<string> {
   return run(supabase.rpc('create_invite', { target_household: h }))
 }
 
-/** First-run setup: the chosen accounts and categories in one step, refused if another device finished first. */
-export async function completeSetup(h: string, accounts: AccountDraft[], categories: CategoryDraft[]): Promise<void> {
+/**
+ * First-run setup: the chosen accounts and categories, and what is in each
+ * envelope today, in one step, refused if another device finished first.
+ * `startingAmounts` is keyed by lower-cased trimmed category name.
+ */
+export async function completeSetup(
+  h: string, accounts: AccountDraft[], categories: CategoryDraft[],
+  startingAmounts: ReadonlyMap<string, number> = new Map(),
+): Promise<void> {
   if (accounts.length === 0) fail(['Add at least one account to start.'])
   const errors = [...accounts.flatMap(validateAccount), ...categories.flatMap(validateCategory)]
   if (errors.length) fail(messagesFor(errors))
+  startingAmounts.forEach(checkAmount)
+  const amountFor = (c: CategoryDraft) => (c.kind === 'income' ? null : startingAmounts.get(c.name.trim().toLowerCase()) ?? null)
+  const anyAmount = categories.some((c) => amountFor(c) !== null)
   await run(supabase.rpc('complete_household_setup', {
     target_household: h,
     // Their order in the list becomes their sort order.
     new_accounts: accounts.map(accountColumns),
-    new_categories: categories.map(categoryColumns),
+    new_categories: categories.map((c) => ({ ...categoryColumns(c), starting_minor_units: amountFor(c) })),
+    // Sent only with amounts, so setup still works before the server knows about envelopes.
+    ...(anyAmount ? { starting_day: localDay(new Date()) } : {}),
   }))
 }
 

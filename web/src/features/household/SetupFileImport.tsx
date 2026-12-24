@@ -27,11 +27,13 @@ export function SetupFileImport<Draft>({ noun, templateName, template, read, onR
       if (file.size > MAX_FILE_BYTES) throw new CSVError('This file is too large. The limit is 5 MB.')
       const result = read(readCSV(await file.text()))
       if (!result.ok) return setProblems([result.message])
-      const drafts = result.rows.flatMap((r) => (r.status === 'new' && r.draft ? [r.draft] : []))
+      // `update` rows are already in the list, but bring something new for them (an envelope amount).
+      const drafts = result.rows.flatMap((r) => ((r.status === 'new' || r.status === 'update') && r.draft ? [r.draft] : []))
+      const added = result.rows.filter((r) => r.status === 'new').length
       const skipped = result.rows.filter((r) => r.status === 'exists' || r.status === 'repeat').length
       onRows(drafts)
       const count = (n: number) => `${n} ${n === 1 ? noun[0] : noun[1]}`
-      setMessage(`Added ${count(drafts.length)} from ${file.name}.${skipped ? ` ${skipped} already in the list were skipped.` : ''} Check them below.`)
+      setMessage(`Added ${count(added)} from ${file.name}.${skipped ? ` ${skipped} already in the list were skipped.` : ''} Check them below.`)
       setProblems(result.rows.filter((r) => r.status === 'error').map((r) => `Row ${r.row}${r.name ? ` (${r.name})` : ''}: ${r.problems.join(' ')}`))
     } catch (e) {
       setProblems([e instanceof CSVError ? e.message : "This file couldn't be read as a CSV file."])
