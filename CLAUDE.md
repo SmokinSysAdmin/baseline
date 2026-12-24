@@ -518,3 +518,23 @@ Stage 3 grew. Besides CSV transaction import, the owner wants: bulk categorising
 **Same day: left to put in envelopes.** Owner request: a zero-based figure. Home (under Net worth) and the Envelopes page show **Left to put in envelopes** = net worth in the household currency minus the envelopes' balances. Owner decisions: net worth stays, with this figure shown beside it; **an overspent envelope counts as $0 set aside**, so overspending has to be covered from this figure. The calculation is `leftToAssign` in `web/src/domain/envelopes.ts`. Both pages take the currency from `ledgerCurrency`, the first account not archived. Unreconciled spending lowers the figure until it is reconciled. The phone doesn't show it yet.
 
 **Same day: the phone app stuck on "Getting your household ready…".** Cause: the free-plan PowerSync instance stopped itself on 2026-12-18 after a week with no app connections. The owner had only used the website, which doesn't use PowerSync. Its hostname stopped resolving (NXDOMAIN). The owner redeployed it from the dashboard on 2026-12-24. **Same instance and URL; no app change needed.** `SignedInRoot.checkFirstRun` waits for `waitForFirstSync()` with no timeout, so an unreachable instance means an endless spinner. **Open:** the owner hasn't yet decided between PowerSync Pro and keeping the free plan, or on making the app open its local copy, or show a retry message, when sync can't be reached.
+
+---
+
+## Update — 2026-12-24: envelopes on the phone (TestFlight build 21)
+
+- Owner request: the iOS app should match the website. Owner decisions: **Envelopes replaces the Budgets tab** (the `AppTab.budgets` case keeps its raw value; only its title changed). The phone gets all four parts: the Envelopes tab, reconciling, the Home figure, and the setup step.
+- **Sync and domain:**
+  - `envelope_entries` is in `LedgerSchema`, `LedgerQueries` and `LedgerStore`.
+  - `TransactionSnapshot.isReconciled` is new.
+  - `EnvelopeCalculator` mirrors `web/src/domain/envelopes.ts`, including `leftToAssign` and `householdCurrency`.
+  - `EnvelopeService` does set, adjust, move and undo; `TransactionService.setReconciled` marks lines.
+- **UI:**
+  - `Baseline/Features/Envelopes/` holds the list, detail with history and undo, the action sheet, and "Enter amounts".
+  - The Ledger has a Reconcile mode (tick and mark), swipe right to reconcile or unreconcile, a "Not reconciled" label, and a Reconciled filter.
+  - Home shows `LeftToAssignCard`.
+  - First-run setup has an Envelopes step; `HouseholdSetupService` writes the starts in the same transaction.
+- **Differences from the website:** the keypad has no minus, so an overspent amount is set in the envelope's "Set amount" sheet with a toggle. `BudgetListView` is now reachable only through budget deep links.
+- CI is green: 528 tests, 0 failures, no code warnings. TestFlight **build 21** has all of this. Build 20 was cancelled while waiting for a Mac.
+- **Owner action:** `powersync/sync-config.yaml` now includes `envelope_entries`. The owner must deploy it in the PowerSync dashboard (Production) or the phone's Envelopes tab stays empty. Not yet confirmed.
+- Not fixed (MEDIUM, by decision): Left to put in envelopes uses net worth without entries that have no account, the same as the website.
