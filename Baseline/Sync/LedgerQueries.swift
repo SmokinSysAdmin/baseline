@@ -63,7 +63,7 @@ enum LedgerQueries {
     /// what every list in the app displays.
     static let transactionsSQL = """
         SELECT t.id, t.amount_minor_units, t.kind, t.date, t.note, t.payee,
-               t.currency_code, t.origin_rule_id, t.account_id, t.category_id,
+               t.currency_code, t.origin_rule_id, t.account_id, t.category_id, t.is_reconciled,
                a.name AS account_name,
                c.name AS category_name, c.symbol_name AS category_symbol_name,
                c.color_hex AS category_color_hex
@@ -96,7 +96,36 @@ enum LedgerQueries {
             categorySymbolName: try row.getStringOptional(name: "category_symbol_name") ?? uncategorized.symbol,
             categoryColorHex: try row.getStringOptional(name: "category_color_hex") ?? uncategorized.color,
             currencyCode: try row.getString(name: "currency_code"),
-            originRuleID: try row.optionalUUID("origin_rule_id")
+            originRuleID: try row.optionalUUID("origin_rule_id"),
+            // NULL only for a row written before the column existed, which the
+            // server's default made reconciled.
+            isReconciled: (try row.getIntOptional(name: "is_reconciled") ?? 1) != 0
+        )
+    }
+
+    // MARK: - Envelopes
+
+    static let envelopeEntriesSQL = """
+        SELECT id, category_id, kind, amount_minor_units, as_of, move_id, note, occurred_at
+        FROM envelope_entries WHERE household_id = ?
+        """
+
+    @Sendable
+    static func envelopeEntry(_ row: SqlCursor) throws -> EnvelopeEntrySnapshot {
+        let kindText = try row.getString(name: "kind")
+        guard let kind = EnvelopeEntrySnapshot.Kind(rawValue: kindText) else {
+            throw LedgerRowError(column: "kind", value: kindText)
+        }
+        return EnvelopeEntrySnapshot(
+            id: try row.uuid("id"),
+            categoryID: try row.uuid("category_id"),
+            kind: kind,
+            amountMinorUnits: try row.getInt(name: "amount_minor_units"),
+            // Postgres `date`, streamed as `yyyy-MM-dd`; anything longer is cut to its day.
+            asOf: try row.getStringOptional(name: "as_of").map { String($0.prefix(10)) },
+            moveID: try row.optionalUUID("move_id"),
+            note: try row.getStringOptional(name: "note") ?? "",
+            occurredAt: try row.date("occurred_at")
         )
     }
 

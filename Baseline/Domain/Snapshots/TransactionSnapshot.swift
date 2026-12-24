@@ -77,6 +77,10 @@ struct TransactionSnapshot: Identifiable, Equatable, Hashable, Sendable {
     /// bookkeeping, not by anything in this file.
     let originRuleID: UUID?
 
+    /// Checked against the bank. Envelopes only count reconciled lines. Manual
+    /// entries are reconciled at once; imported lines start unreconciled.
+    let isReconciled: Bool
+
     init(
         id: UUID = UUID(),
         amount: Money,
@@ -91,7 +95,8 @@ struct TransactionSnapshot: Identifiable, Equatable, Hashable, Sendable {
         categorySymbolName: String = "",
         categoryColorHex: String = "",
         currencyCode: String = "USD",
-        originRuleID: UUID? = nil
+        originRuleID: UUID? = nil,
+        isReconciled: Bool = true
     ) {
         self.id = id
         self.amount = amount.magnitude
@@ -107,6 +112,7 @@ struct TransactionSnapshot: Identifiable, Equatable, Hashable, Sendable {
         self.categoryColorHex = categoryColorHex
         self.currencyCode = currencyCode
         self.originRuleID = originRuleID
+        self.isReconciled = isReconciled
     }
 
     /// `amount`, folded through `kind.sign`: positive for income, negative

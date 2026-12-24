@@ -30,6 +30,9 @@ final class LedgerStore {
     /// Each rule's stored next due date, keyed by rule id.
     private(set) var nextDueDates: [UUID: Date] = [:]
 
+    /// Every envelope entry, unordered; ``EnvelopeCalculator`` orders them.
+    private(set) var envelopeEntries: [EnvelopeEntrySnapshot] = []
+
     /// Newest first, each with its limits in order.
     private(set) var budgets: [BudgetSnapshot] = []
 
@@ -89,6 +92,9 @@ final class LedgerStore {
         watch(LedgerQueries.budgetsSQL, household, LedgerQueries.budget) { store, rows in
             store.budgetRows = rows
             store.budgets = LedgerQueries.assembleBudgets(rows, limits: store.limitRows)
+        }
+        watch(LedgerQueries.envelopeEntriesSQL, household, LedgerQueries.envelopeEntry) { store, rows in
+            store.envelopeEntries = rows
         }
         watch(RejectedChange.sql, nil, { try RejectedChange($0) }) { store, rows in
             store.rejectedChanges = rows.sorted { $0.createdAt > $1.createdAt }

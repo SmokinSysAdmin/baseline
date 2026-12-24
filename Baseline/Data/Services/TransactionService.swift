@@ -67,6 +67,21 @@ struct TransactionService {
         }
     }
 
+    /// Marks lines as reconciled (checked against the bank) or not, in one
+    /// save. Envelopes only count reconciled lines.
+    func setReconciled(_ ids: [UUID], _ isReconciled: Bool, now: Date = Date()) async throws {
+        guard !ids.isEmpty else { return }
+        try await writer.write("mark reconciled") { tx in
+            let stamp = LedgerDateCoding.string(from: now)
+            for id in ids {
+                try tx.execute(
+                    "UPDATE transactions SET is_reconciled = ?, updated_at = ? WHERE id = ? AND household_id = ?",
+                    [isReconciled.ledgerFlag, stamp, id.ledgerText, tx.household]
+                )
+            }
+        }
+    }
+
     private func validate(_ draft: TransactionDraft) throws {
         let errors = validator.validate(draft)
         guard errors.isEmpty else { throw ServiceError.validationFailed(errors) }

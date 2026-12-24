@@ -78,6 +78,7 @@ final class AppEnvironment {
     let transactionService: TransactionService
     let budgetService: BudgetService
     let recurringService: RecurringService
+    let envelopeService: EnvelopeService
 
     /// Mirror of ``SettingsStore/balancesHidden``.
     ///
@@ -161,6 +162,7 @@ final class AppEnvironment {
         self.transactionService = TransactionService(writer: writer)
         self.budgetService = BudgetService(writer: writer)
         self.recurringService = RecurringService(writer: writer)
+        self.envelopeService = EnvelopeService(writer: writer)
     }
 
     /// The calendar date-dependent work should use.

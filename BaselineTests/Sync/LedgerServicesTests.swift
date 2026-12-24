@@ -269,4 +269,83 @@ final class LedgerServicesTests: XCTestCase {
         let posted = try await RecurringService(writer: writer).postDueOccurrences(asOf: asOf, calendar: calendar)
         XCTAssertEqual(posted, 0)
     }
+
+    // MARK: - Envelopes
+
+    private func envelopeAmounts(_ category: UUID) async throws -> [Int] {
+        try await database.getAll(
+            sql: "SELECT amount_minor_units FROM envelope_entries WHERE category_id = ? ORDER BY amount_minor_units",
+            parameters: [category.ledgerText]
+        ) { row in try row.getInt(index: 0) }
+    }
+
+    func testSettingAmountsWritesStartsForTheDayAndReadsBack() async throws {
+        let groceries = try await makeCategory("Groceries")
+        let fun = try await makeCategory("Fun")
+        try await EnvelopeService(writer: writer).setAmounts(
+            [(groceries, 45_000), (fun, -2_500)], asOf: "2026-12-24"
+        )
+        let groceriesAmounts = try await envelopeAmounts(groceries)
+        let funAmounts = try await envelopeAmounts(fun)
+        XCTAssertEqual(groceriesAmounts, [45_000])
+        XCTAssertEqual(funAmounts, [-2_500])
+        let entries = try await database.getAll(
+            sql: LedgerQueries.envelopeEntriesSQL, parameters: [household.ledgerText], mapper: LedgerQueries.envelopeEntry
+        )
+        XCTAssertEqual(Set(entries.map(\.kind)), [.start])
+        XCTAssertEqual(Set(entries.compactMap(\.asOf)), ["2026-12-24"])
+    }
+
+    func testAMoveIsTwoHalvesAndUndoRemovesBoth() async throws {
+        let groceries = try await makeCategory("Groceries")
+        let fun = try await makeCategory("Fun")
+        let service = EnvelopeService(writer: writer)
+        try await service.move(3_000, from: groceries, to: fun)
+        let groceriesAmounts = try await envelopeAmounts(groceries)
+        let funAmounts = try await envelopeAmounts(fun)
+        XCTAssertEqual(groceriesAmounts, [-3_000])
+        XCTAssertEqual(funAmounts, [3_000])
+
+        let entries = try await database.getAll(
+            sql: LedgerQueries.envelopeEntriesSQL, parameters: [household.ledgerText], mapper: LedgerQueries.envelopeEntry
+        )
+        try await service.undo(try XCTUnwrap(entries.first))
+        let left = try await count("SELECT count(*) FROM envelope_entries")
+        XCTAssertEqual(left, 0)
+    }
+
+    func testEnvelopeChangesAreRefusedWhenTheyMakeNoSense() async throws {
+        let groceries = try await makeCategory("Groceries")
+        let service = EnvelopeService(writer: writer)
+        await assertThrowsServiceError("refused") { try await service.adjust(groceries, by: 0) }
+        await assertThrowsServiceError("refused") { try await service.move(100, from: groceries, to: groceries) }
+        await assertThrowsServiceError("refused") { try await service.adjust(groceries, by: 100_000_000_000) }
+        await assertThrowsServiceError("notFound") { try await service.adjust(UUID(), by: 100) }
+        let rows = try await count("SELECT count(*) FROM envelope_entries")
+        XCTAssertEqual(rows, 0)
+    }
+
+    // MARK: - Reconciling
+
+    func testLinesCanBeMarkedReconciledOrNot() async throws {
+        let account = try await makeAccount()
+        let category = try await makeCategory()
+        let first = try await makeTransaction(account: account, category: category)
+        let second = try await makeTransaction(account: account, category: category)
+        let service = TransactionService(writer: writer)
+
+        let manual = try await count("SELECT count(*) FROM transactions WHERE is_reconciled = 1")
+        XCTAssertEqual(manual, 2, "manual entries are reconciled at once")
+
+        try await service.setReconciled([first, second], false)
+        let unreconciled = try await count("SELECT count(*) FROM transactions WHERE is_reconciled = 0")
+        XCTAssertEqual(unreconciled, 2)
+
+        try await service.setReconciled([first], true)
+        let rows = try await database.getAll(
+            sql: LedgerQueries.transactionsSQL, parameters: [household.ledgerText], mapper: LedgerQueries.transaction
+        )
+        XCTAssertEqual(rows.first { $0.id == first }?.isReconciled, true)
+        XCTAssertEqual(rows.first { $0.id == second }?.isReconciled, false)
+    }
 }

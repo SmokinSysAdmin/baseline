@@ -120,6 +120,23 @@ enum LedgerSchema {
         .text("updated_at"),
     ])
 
+    /// Envelope amounts: a `start` sets what is in an envelope on `as_of`
+    /// (a `yyyy-MM-dd` day); an `adjust` adds or takes out money. A move is two
+    /// adjustments sharing a `move_id`.
+    static let envelopeEntries = Table(name: "envelope_entries", columns: [
+        .text("household_id"),
+        .text("category_id"),
+        .text("kind"),
+        .integer("amount_minor_units"),
+        .text("as_of"),
+        .text("move_id"),
+        .text("note"),
+        .text("occurred_at"),
+        .text("created_by"),
+        .text("created_at"),
+        .text("updated_at"),
+    ])
+
     /// Local only, never synced: changes the server refused to accept. Kept so
     /// a rejected edit is never silently lost; the app reports them.
     static let uploadRejections = Table(name: "upload_rejections", columns: [
@@ -133,6 +150,6 @@ enum LedgerSchema {
 
     static let schema = Schema(tables: [
         households, accounts, categories, recurringRules, transactions, budgets, budgetLimits, importProfiles,
-        uploadRejections,
+        envelopeEntries, uploadRejections,
     ])
 }
