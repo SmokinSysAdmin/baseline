@@ -222,9 +222,9 @@ final class BudgetDetailViewModel {
     // MARK: - Actions
 
     /// Deletes this budget. The caller dismisses on `true`.
-    func delete(using service: BudgetService) -> Bool {
+    func delete(using service: BudgetService) async -> Bool {
         do {
-            try service.delete(budgetID)
+            try await service.delete(budgetID)
             errorMessage = nil
             return true
         } catch {
@@ -233,6 +233,19 @@ final class BudgetDetailViewModel {
             } else {
                 errorMessage = "Couldn't delete that budget. Please try again."
             }
+            return false
+        }
+    }
+
+    /// Pauses this budget, which takes it out of every month until it is
+    /// resumed from the budgets list. The caller dismisses on `true`.
+    func pause(using service: BudgetService) async -> Bool {
+        do {
+            try await service.setActive(budgetID, isActive: false)
+            errorMessage = nil
+            return true
+        } catch {
+            errorMessage = (error as? ServiceError)?.message ?? "Couldn't pause that budget. Please try again."
             return false
         }
     }

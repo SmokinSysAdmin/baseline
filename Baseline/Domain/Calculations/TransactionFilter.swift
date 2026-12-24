@@ -35,6 +35,9 @@ struct TransactionFilter: Sendable {
         if !criteria.kinds.isEmpty, !criteria.kinds.contains(transaction.kind) {
             return false
         }
+        if let reconciled = criteria.reconciled, transaction.isReconciled != reconciled {
+            return false
+        }
         // Both amount bounds are inclusive by design: a user filtering "at
         // least $20" almost always means a transaction of exactly $20.00
         // should show up, not be excluded by a hair's-width `>` comparison.

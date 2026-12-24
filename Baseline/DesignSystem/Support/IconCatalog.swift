@@ -160,12 +160,17 @@ enum IconCatalog {
         "exclamationmark.triangle.fill",
         "info.circle.fill",
         "arrow.up.right",
+        "arrow.right",
         "arrow.down.left",
         "arrow.triangle.2.circlepath",
         "tray",
         "magnifyingglass",
         "calendar",
-        "questionmark.circle"
+        "questionmark.circle",
+        "person.badge.plus",
+        "person.2.fill",
+        "rectangle.portrait.and.arrow.right",
+        "envelope.fill"
     ]
 
     // MARK: - Lookup

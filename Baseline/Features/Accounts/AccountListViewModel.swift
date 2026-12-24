@@ -141,19 +141,19 @@ final class AccountListViewModel {
 
     /// Hides the account from pickers, keeping its balance in the totals.
     ///
-    /// The list updates because `@Query` re-runs after the service saves, not
+    /// The list updates because the ledger store changes after the write, not
     /// because anything here edits ``accounts``: mirroring the change locally
     /// would make a failed archive look like it worked.
-    func archive(_ id: UUID, using service: AccountService) {
-        perform(fallback: "Couldn't hide that account. Please try again.") {
-            try service.archive(id)
+    func archive(_ id: UUID, using service: AccountService) async {
+        await perform(fallback: "Couldn't hide that account. Please try again.") {
+            try await service.archive(id)
         }
     }
 
     /// Reverses ``archive(_:using:)``.
-    func unarchive(_ id: UUID, using service: AccountService) {
-        perform(fallback: "Couldn't restore that account. Please try again.") {
-            try service.unarchive(id)
+    func unarchive(_ id: UUID, using service: AccountService) async {
+        await perform(fallback: "Couldn't restore that account. Please try again.") {
+            try await service.unarchive(id)
         }
     }
 
@@ -163,9 +163,9 @@ final class AccountListViewModel {
     /// The strategy is a parameter with no default on purpose — the same reason
     /// `AccountService.delete(_:strategy:)` requires one. There is no safe
     /// guess to make about someone's money.
-    func delete(_ id: UUID, strategy: AccountDeleteStrategy, using service: AccountService) {
-        perform(fallback: "Couldn't delete that account. Please try again.") {
-            try service.delete(id, strategy: strategy)
+    func delete(_ id: UUID, strategy: AccountDeleteStrategy, using service: AccountService) async {
+        await perform(fallback: "Couldn't delete that account. Please try again.") {
+            try await service.delete(id, strategy: strategy)
         }
     }
 
@@ -175,9 +175,9 @@ final class AccountListViewModel {
 
     /// Runs a write and routes its failure to the banner. Clears the banner on
     /// success so a fixed problem stops being reported.
-    private func perform(fallback: String, _ work: () throws -> Void) {
+    private func perform(fallback: String, _ work: () async throws -> Void) async {
         do {
-            try work()
+            try await work()
             errorMessage = nil
         } catch {
             report(error, fallback: fallback)

@@ -62,6 +62,19 @@ final class TransactionFilterTests: XCTestCase {
         XCTAssertEqual(result, [t2])
     }
 
+    // MARK: - Reconciled axis in isolation
+
+    func testReconciledAxisKeepsOnlyLinesInThatState() {
+        let waiting = TransactionSnapshot(
+            amount: Money(minorUnits: 700), kind: .expense,
+            date: TestCalendar.date(2027, 3, 20, calendar: calendar), isReconciled: false
+        )
+        let lines = ledger + [waiting]
+        XCTAssertEqual(filter.apply(TransactionFilterCriteria(reconciled: false), to: lines), [waiting])
+        XCTAssertEqual(filter.apply(TransactionFilterCriteria(reconciled: true), to: lines), ledger)
+        XCTAssertFalse(TransactionFilterCriteria(reconciled: false).isEmpty)
+    }
+
     // MARK: - minAmount axis, inclusive boundary
 
     func testMinAmountAxisIsInclusiveOfTheBoundary() {

@@ -21,11 +21,12 @@ final class LedgerSchemaTests: XCTestCase {
         XCTAssertNoThrow(try LedgerSchema.schema.validate())
     }
 
-    func testEveryServerTableHasALocalTable() {
+    func testEveryServerTableHasALocalTablePlusTheRejectionLog() {
         let names = Set(LedgerSchema.schema.tables.map(\.name))
         XCTAssertEqual(names, [
             "households", "accounts", "categories", "recurring_rules",
-            "transactions", "budgets", "budget_limits",
+            "transactions", "budgets", "budget_limits", "import_profiles", "envelope_entries",
+            "upload_rejections",
         ])
     }
 
