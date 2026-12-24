@@ -499,3 +499,16 @@ Stage 3 grew. Besides CSV transaction import, the owner wants: bulk categorising
 - The new table is `envelope_entries`. A `start` entry records what is in an envelope on a given day. `adjust` entries add or take out money. A move between envelopes is two `adjust` entries that share a `move_id`. Balance = the latest start + later adjusts − reconciled spending after its `as_of` day + reconciled refunds.
 - Website: a new Envelopes page (set, add, take out, move), plus reconciling in the ledger.
 - **Not done yet:** `envelope_entries` is not in the PowerSync sync streams, and the phone has no envelope code (website first, by owner decision). Envelopes don't replace the monthly-limit budgets yet, and there are no paycheque top-ups yet.
+
+---
+
+## Update — 2026-12-24: categories with envelope starting amounts
+
+- Owner request: one import that adds categories and sets their envelopes' starting amounts.
+- **Settings → Import accounts & categories → Categories and envelope amounts**. The template has Name, Type and Starting amount, and the page has a "Starting amounts count from" day (today by default, never in the future).
+- Owner decisions:
+  - A name already in Baseline is not added again, but its envelope **is set** to the file's amount, like pressing Set on the Envelopes page. An empty amount leaves the envelope alone.
+  - **No once-only lock for now.** The lock from the step C plan is deferred.
+- Migration `20261224000000_import_categories_with_envelopes.sql` is applied to production. It adds the RPC `import_categories_with_envelopes(target_household, new_rows, starting_day)`, which is all or nothing. Income, system, archived and duplicate-named categories can't take an amount. It has 13 pgTAP tests.
+- The first-run setup's categories import still ignores the amount column.
+- From the review, not fixed (LOW): the server accepts a future starting day (the website refuses one), and the preview doesn't show the envelope balance an import will replace.
