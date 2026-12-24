@@ -490,3 +490,12 @@ Stage 3 grew. Besides CSV transaction import, the owner wants: bulk categorising
 - **The lock** on the setup import is still to come with envelope balances (step C).
 - Not fixed (LOW): a bank whose mapping no longer decodes is hidden from the Banks page. Description columns are saved in column order.
 - **Same day:** the website's first-run setup (`SetupWizard`) can import accounts and categories from the same CSV templates (`SetupFileImport`). Imported rows join the setup lists, where they can still be edited before saving. When categories are imported, the suggested starter categories are unticked. No migration was needed. The phone's first-run setup does not have this yet.
+
+---
+
+## Update — 2026-12-24: envelopes on the website (step B started)
+
+- Commits `da80656`, `f7c0c3c` and `c8365ad` (made 2026-12-14) were pushed on 2026-12-24, after the owner applied migration `20261215000000_envelopes.sql` to production.
+- The new table is `envelope_entries`. A `start` entry records what is in an envelope on a given day. `adjust` entries add or take out money. A move between envelopes is two `adjust` entries that share a `move_id`. Balance = the latest start + later adjusts − reconciled spending after its `as_of` day + reconciled refunds.
+- Website: a new Envelopes page (set, add, take out, move), plus reconciling in the ledger.
+- **Not done yet:** `envelope_entries` is not in the PowerSync sync streams, and the phone has no envelope code (website first, by owner decision). Envelopes don't replace the monthly-limit budgets yet, and there are no paycheque top-ups yet.
