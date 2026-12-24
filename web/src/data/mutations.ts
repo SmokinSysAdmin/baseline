@@ -2,6 +2,7 @@ import { FunctionsHttpError, type PostgrestError } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
 import { planPostings } from '../domain/posting'
 import { nextDueDate } from '../domain/recurrence'
+import { localDay } from '../domain/envelopes'
 import type { Account } from '../domain/types'
 import { isTransfer } from '../domain/types'
 import {
@@ -299,6 +300,7 @@ export async function importCategoriesWithEnvelopes(
   if (errors.length) fail(messagesFor(errors))
   rows.forEach((r) => r.startingAmount !== null && checkAmount(r.startingAmount))
   if (!/^\d{4}-\d{2}-\d{2}$/.test(startingDay)) fail(['Choose the day the starting amounts count from.'])
+  if (startingDay > localDay(new Date())) fail(['The starting day can\'t be in the future.'])
   const added = await run(supabase.rpc('import_categories_with_envelopes', {
     target_household: h,
     new_rows: rows.map((r) => ({
