@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useHousehold } from '../../app/HouseholdContext'
 import { Amount, Balance, EmptyState, PageHeader, Section } from '../../components/ui'
-import { balanceOf, cashflow, totalsByCurrency } from '../../domain/calculators'
+import { balanceOf, cashflow, ledgerCurrency, totalsByCurrency } from '../../domain/calculators'
 import { rangeFor } from '../../domain/calendar'
 import { signedAmount, UNASSIGNED_ACCOUNT_NAME } from '../../domain/types'
 import { SymbolBadge } from '../../lib/icons'
@@ -27,7 +27,7 @@ export function HomePage() {
   }
   for (const [currency, value] of unassigned) if (value === 0) unassigned.delete(currency)
 
-  const homeCurrency = accounts[0]?.currencyCode ?? 'USD'
+  const homeCurrency = ledgerCurrency(ledger.accounts)
   const envelopes = useMemo(
     () => envelopeList(ledger.categories, ledger.envelopeEntries, ledger.transactions).envelopes,
     [ledger.categories, ledger.envelopeEntries, ledger.transactions],

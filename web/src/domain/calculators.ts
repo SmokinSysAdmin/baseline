@@ -179,3 +179,8 @@ export function categoryBreakdown(
   slices.sort((a, b) => b.amount - a.amount || (a.categoryName < b.categoryName ? -1 : a.categoryName > b.categoryName ? 1 : 0))
   return { total, slices }
 }
+
+/** The household's main currency: the first account in use's, so every page agrees. */
+export function ledgerCurrency(accounts: readonly Account[]): string {
+  return (accounts.find((a) => !a.isArchived) ?? accounts[0])?.currencyCode ?? 'USD'
+}

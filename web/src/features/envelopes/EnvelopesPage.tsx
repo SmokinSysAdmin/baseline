@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { useHousehold } from '../../app/HouseholdContext'
 import { ErrorText, useAction } from '../../components/forms'
 import { Balance, EmptyState, PageHeader } from '../../components/ui'
-import { totalsByCurrency } from '../../domain/calculators'
+import { ledgerCurrency, totalsByCurrency } from '../../domain/calculators'
 import { envelopeList, localDay, type Envelope } from '../../domain/envelopes'
 import { formatSigned, parseSignedAmount, toInput } from '../../domain/money'
 import { setEnvelopeAmounts } from '../../data/mutations'
@@ -30,7 +30,7 @@ export function EnvelopesPage() {
     () => envelopeList(ledger.categories, ledger.envelopeEntries, ledger.transactions),
     [ledger.categories, ledger.envelopeEntries, ledger.transactions],
   )
-  const currency = ledger.accounts[0]?.currencyCode ?? 'USD'
+  const currency = ledgerCurrency(ledger.accounts)
   const unreconciled = ledger.transactions.filter((t) => !t.isReconciled).length
   const netWorth = useMemo(
     () => totalsByCurrency(ledger.accounts, ledger.transactions).get(currency) ?? 0,
