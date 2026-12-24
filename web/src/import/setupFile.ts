@@ -2,6 +2,7 @@ import { SWATCHES } from '../domain/catalog'
 import type { AccountKind, CategoryKind } from '../domain/types'
 import {
   messagesFor, validateAccount, validateCategory, type AccountDraft, type CategoryDraft,
+  MAX_AMOUNT,
 } from '../domain/validation'
 import { cleanDescription, parseAmount } from './parse'
 
@@ -19,6 +20,13 @@ export const ACCOUNTS_TEMPLATE =
   'Visa,Card,-420.15,CAD\r\n' +
   'Wallet,Cash,60.00,CAD\r\n'
 
+export const CATEGORIES_WITH_AMOUNTS_TEMPLATE =
+  'Name,Type,Starting amount\r\n' +
+  'Groceries,Spending,450.00\r\n' +
+  'Clothing,Spending,120.00\r\n' +
+  'Gifts,Spending,\r\n' +
+  'Pay,Income,\r\n'
+
 export const CATEGORIES_TEMPLATE =
   'Name,Type\r\n' +
   'Groceries,Spending\r\n' +
@@ -26,7 +34,8 @@ export const CATEGORIES_TEMPLATE =
   'Gifts,Spending\r\n' +
   'Pay,Income\r\n'
 
-export type SetupStatus = 'new' | 'exists' | 'repeat' | 'error'
+/** `update`: already in Baseline, so not added again, but its envelope amount will be set. */
+export type SetupStatus = 'new' | 'update' | 'exists' | 'repeat' | 'error'
 
 export interface SetupRow<Draft> {
   /** The row's number in the file, counting the header as row 1. */
@@ -144,4 +153,87 @@ export function readCategoriesFile(rows: string[][], context: SetupContext): Set
     problems.push(...messagesFor(validateCategory(draft)))
     return { draft: problems.length ? null : draft, problems }
   })
+}
+
+// ------------------------------------------------- categories with envelope amounts
+
+/** What an existing category is, for whether the file may set its envelope. */
+export type ExistingCategory = 'envelope' | 'income' | 'system' | 'archived' | 'duplicate'
+
+export interface CategoriesWithAmountsContext extends SetupContext {
+  /** Every category the household has, by lower-cased trimmed name. */
+  existing: ReadonlyMap<string, ExistingCategory>
+}
+
+export interface CategoryWithAmount {
+  /** The category to add; null when it is already in Baseline. */
+  category: CategoryDraft | null
+  name: string
+  /** What is in its envelope on the starting day; null leaves the envelope as it is. */
+  startingAmount: number | null
+}
+
+const AMOUNT_WORDS = ['starting amount', 'starting balance', 'envelope', 'envelope amount', 'amount', 'balance']
+
+const CANNOT_HOLD_MONEY: Record<Exclude<ExistingCategory, 'envelope'>, string> = {
+  income: 'is an income category, so it has no envelope. Leave its starting amount empty.',
+  system: 'is the built-in fallback category, so it has no envelope. Leave its starting amount empty.',
+  archived: 'is archived. Restore it before setting its envelope, or leave its starting amount empty.',
+  duplicate: 'matches more than one of your categories. Rename one of them first.',
+}
+
+/**
+ * The categories file with an optional "Starting amount" column, so one file
+ * adds the categories and fills their envelopes. A name already in Baseline is
+ * not added again, but its envelope is still set when the row has an amount.
+ */
+export function readCategoriesWithAmounts(
+  rows: string[][],
+  context: CategoriesWithAmountsContext,
+): SetupFileResult<CategoryWithAmount> {
+  const base = readCategoriesFile(rows, context)
+  if (!base.ok) return base
+  const headers = rows[0].map((h) => h.trim().toLowerCase())
+  const amountAt = column(headers, AMOUNT_WORDS)
+  const updated = new Set<string>()
+
+  return {
+    ok: true,
+    rows: base.rows.map((r): SetupRow<CategoryWithAmount> => {
+      const text = amountAt < 0 ? '' : (rows[r.row - 1][amountAt] ?? '').trim()
+      const problems = [...r.problems]
+      const amount = text === '' ? null : parseAmount(text)
+      if (text !== '' && amount === null) problems.push(`The starting amount "${cleanDescription(text)}" is not an amount.`)
+      else if (amount !== null && Math.abs(amount) > MAX_AMOUNT) problems.push('The starting amount is too large.')
+      const error = (more: string[] = []) => ({ ...r, status: 'error' as const, problems: [...problems, ...more], draft: null })
+
+      if (problems.length) return error()
+      if (r.status === 'new' && r.draft) {
+        if (amount !== null && r.draft.kind === 'income') {
+          return error(['Income categories have no envelope. Leave the starting amount empty.'])
+        }
+        return { ...r, draft: { category: r.draft, name: r.name, startingAmount: amount } }
+      }
+      if (r.status !== 'exists' || amount === null) return { ...r, draft: null }
+      const k = key(r.name)
+      if (updated.has(k)) return { ...r, status: 'repeat', draft: null }
+      const state = context.existing.get(k) ?? 'envelope'
+      if (state !== 'envelope') return error([`${r.name} ${CANNOT_HOLD_MONEY[state]}`])
+      updated.add(k)
+      return { ...r, status: 'update', draft: { category: null, name: r.name, startingAmount: amount } }
+    }),
+  }
+}
+
+/** Sorts the household's categories into what an import may do with each name. */
+export function existingCategories(
+  categories: readonly { name: string; kind: CategoryKind; isSystem: boolean; isArchived: boolean }[],
+): Map<string, ExistingCategory> {
+  const result = new Map<string, ExistingCategory>()
+  for (const c of categories) {
+    const k = key(c.name)
+    const state: ExistingCategory = c.isSystem ? 'system' : c.kind === 'income' ? 'income' : c.isArchived ? 'archived' : 'envelope'
+    result.set(k, result.has(k) ? 'duplicate' : state)
+  }
+  return result
 }

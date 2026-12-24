@@ -267,7 +267,7 @@ hr { border: 0; border-top: 1px solid var(--hairline); width: 100%; margin: 4px 
 .mapper-preview td.amount { text-align: right; }
 .mapper-problems { margin: 0; padding-left: 28px; background: color-mix(in srgb, var(--caution) 14%, transparent); }
 .negative-text { color: var(--negative); }
-.status-new { color: var(--positive); }
+.status-new, .status-update { color: var(--positive); }
 .status-exists, .status-repeat { color: var(--text-3); }
 .status-error { color: var(--negative); }
 h3 { margin: 0 0 6px; font-size: 13px; }

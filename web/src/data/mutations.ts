@@ -287,6 +287,29 @@ export async function importAccountsAndCategories(
   return added as { accounts: number; categories: number }
 }
 
+/**
+ * Adds the new categories and sets the starting amount of every envelope that
+ * has one, all in one save. Spending dated after `startingDay` comes out of it.
+ */
+export async function importCategoriesWithEnvelopes(
+  h: string, rows: { category: CategoryDraft | null; name: string; startingAmount: number | null }[], startingDay: string,
+): Promise<{ categories: number; amounts: number }> {
+  if (rows.length === 0) fail(['There is nothing to import.'])
+  const errors = rows.flatMap((r) => (r.category ? validateCategory(r.category) : []))
+  if (errors.length) fail(messagesFor(errors))
+  rows.forEach((r) => r.startingAmount !== null && checkAmount(r.startingAmount))
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startingDay)) fail(['Choose the day the starting amounts count from.'])
+  const added = await run(supabase.rpc('import_categories_with_envelopes', {
+    target_household: h,
+    new_rows: rows.map((r) => ({
+      ...(r.category ? categoryColumns(r.category) : { name: r.name.trim() }),
+      starting_minor_units: r.startingAmount,
+    })),
+    starting_day: startingDay,
+  }))
+  return added as { categories: number; amounts: number }
+}
+
 // ------------------------------------------------------------------ envelopes
 
 const envelopeRow = (h: string, categoryID: string, kind: 'start' | 'adjust', amount: number,
