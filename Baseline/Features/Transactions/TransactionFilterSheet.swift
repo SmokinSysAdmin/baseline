@@ -183,11 +183,7 @@ struct TransactionFilterSheet: View {
         )
     }
 
-    /// Adds or removes `id` from one of the criteria's id sets.
-    ///
-    /// Takes a key path so the account and category chips share one
-    /// implementation; both sets behave identically and writing it twice would
-    /// only give the two a chance to drift.
+    /// "Both", "Not yet" or "Reconciled", as the criteria's optional flag.
     private var reconciledIndex: Binding<Int> {
         Binding(
             get: {
@@ -207,6 +203,11 @@ struct TransactionFilterSheet: View {
         )
     }
 
+    /// Adds or removes `id` from one of the criteria's id sets.
+    ///
+    /// Takes a key path so the account and category chips share one
+    /// implementation; both sets behave identically and writing it twice would
+    /// only give the two a chance to drift.
     private func toggle(_ id: UUID, in keyPath: WritableKeyPath<TransactionFilterCriteria, Set<UUID>>) {
         var updated = criteria
         if updated[keyPath: keyPath].contains(id) {

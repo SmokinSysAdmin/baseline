@@ -142,6 +142,7 @@ struct FirstRunSetupView: View {
     let service: HouseholdSetupService
     let onFinished: () -> Void
 
+    @Environment(AppEnvironment.self) private var appEnvironment
     @State private var model = FirstRunSetupModel()
     @State private var isConfirmingSkip = false
 
@@ -221,7 +222,10 @@ struct FirstRunSetupView: View {
             }
             if model.step == .summary {
                 Button("Start using Baseline") {
-                    Task { if await model.finish(using: service) { onFinished() } }
+                    // The day envelope amounts count from, in the calendar the
+                    // envelope screens use.
+                    let today = EnvelopeCalculator.day(Date(), calendar: appEnvironment.calendar)
+                    Task { if await model.finish(using: service, today: today) { onFinished() } }
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(!model.canContinue)

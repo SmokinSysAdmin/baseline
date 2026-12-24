@@ -134,6 +134,7 @@ struct TransactionListView: View {
                 .frame(height: Spacing.section)
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
+                .selectionDisabled()
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -221,12 +222,11 @@ struct TransactionListView: View {
         .accessibilityLabel(viewModel.isFiltered ? "Filters, active" : "Filters")
     }
 
-    /// The one amber control on this screen, floating clear of the list so it is
-    /// reachable with a thumb no matter how far the ledger has been scrolled.
     /// Shown in reconcile mode in place of the New entry button.
     private var reconcileBar: some View {
         HStack(spacing: Spacing.m) {
             Text(selection.isEmpty ? "Tick lines you've checked against the bank" : "\(selection.count) ticked")
+                .onChange(of: viewModel.criteria) { _, _ in selection = [] }
                 .font(Typography.caption)
                 .foregroundStyle(Palette.textSecondary)
                 .lineLimit(2)
@@ -251,7 +251,11 @@ struct TransactionListView: View {
     }
 
     private func mark(_ isReconciled: Bool) {
-        let ids = Array(selection)
+        // Only lines still on screen: a search or filter may have hidden some
+        // that were ticked earlier.
+        let visible = Set(viewModel.sections.flatMap { $0.transactions.map(\.id) })
+        let ids = Array(selection.intersection(visible))
+        guard !ids.isEmpty else { selection = []; return }
         Task {
             if await viewModel.setReconciled(ids, isReconciled, using: appEnvironment.transactionService) {
                 selection = []
@@ -259,6 +263,8 @@ struct TransactionListView: View {
         }
     }
 
+    /// The one amber control on this screen, floating clear of the list so it is
+    /// reachable with a thumb no matter how far the ledger has been scrolled.
     private var addButton: some View {
         Button {
             router.isPresentingTransactionEditor = true
