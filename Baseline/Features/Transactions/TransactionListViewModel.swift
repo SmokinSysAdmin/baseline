@@ -143,6 +143,19 @@ final class TransactionListViewModel {
         }
     }
 
+    /// Marks lines reconciled or not. The rows change when the ledger store
+    /// updates after the write, as with ``delete(_:using:)``.
+    func setReconciled(_ ids: [UUID], _ isReconciled: Bool, using service: TransactionService) async -> Bool {
+        do {
+            try await service.setReconciled(ids, isReconciled)
+            errorMessage = nil
+            return true
+        } catch {
+            report(error, fallback: "Couldn't change whether those lines are reconciled. Please try again.")
+            return false
+        }
+    }
+
     /// Clears every filter axis, including the search text.
     func clearFilters() {
         criteria = TransactionFilterCriteria()

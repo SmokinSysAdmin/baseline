@@ -253,6 +253,54 @@ struct SetupNewCategorySheet: View {
 
 // MARK: - Summary
 
+// MARK: - Envelopes
+
+/// What's in each spending category's envelope today, like the website's
+/// setup step. Every box may be left empty.
+struct SetupEnvelopesStep: View {
+
+    @Bindable var model: FirstRunSetupModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            explanation("Type what's set aside for each spending category right now. Spending from tomorrow on comes out of it. Leave one empty to fill it later on the Envelopes tab.")
+
+            if model.envelopeCategories.isEmpty {
+                explanation("You haven't picked any spending categories, so there are no envelopes to fill.")
+            } else {
+                SurfaceCard {
+                    VStack(spacing: Spacing.s) {
+                        ForEach(model.envelopeCategories) { category in
+                            HStack(spacing: Spacing.m) {
+                                SymbolBadge(symbolName: category.draft.symbolName,
+                                            tint: LedgerStyle.tint(forHex: category.draft.colorHex), size: .small)
+                                Text(category.draft.name)
+                                    .font(Typography.label)
+                                    .lineLimit(1)
+                                Spacer(minLength: Spacing.s)
+                                AmountField(text: amount(for: category.id), currencyCode: model.currency,
+                                            accessibilityLabel: "\(category.draft.name) envelope amount")
+                                    .frame(maxWidth: 160)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func amount(for id: SetupCategory.ID) -> Binding<String> {
+        Binding(
+            get: { model.envelopeAmounts[id]?.text ?? "" },
+            set: { value in
+                var field = model.envelopeAmounts[id] ?? MoneyFieldText()
+                field.text = value
+                model.envelopeAmounts[id] = field
+            }
+        )
+    }
+}
+
 struct SetupSummaryStep: View {
 
     let model: FirstRunSetupModel
@@ -272,6 +320,9 @@ struct SetupSummaryStep: View {
                     }
                     Divider()
                     summaryLine("Categories", "\(model.includedCategories.count + 1), including Uncategorized")
+                    if model.filledEnvelopeCount > 0 {
+                        summaryLine("Envelopes filled", "\(model.filledEnvelopeCount)")
+                    }
                 }
             }
         }

@@ -17,6 +17,9 @@ struct TransactionListView: View {
 
     @State private var viewModel = TransactionListViewModel()
     @State private var isPresentingFilters = false
+    /// Reconcile mode: rows get tick boxes and the bottom bar marks the ticked ones.
+    @State private var isSelecting = false
+    @State private var selection: Set<UUID> = []
 
     /// Newest first.
     private var snapshots: [TransactionSnapshot] {
@@ -32,11 +35,24 @@ struct TransactionListView: View {
         ZStack(alignment: .bottomTrailing) {
             Palette.canvas.ignoresSafeArea()
             content
-            addButton
+            if isSelecting {
+                reconcileBar
+            } else {
+                addButton
+            }
         }
         .navigationTitle("Ledger")
         .searchable(text: $viewModel.criteria.searchText, prompt: "Search payee or note")
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button(isSelecting ? "Done" : "Reconcile") {
+                    isSelecting.toggle()
+                    selection = []
+                }
+                .font(Typography.label)
+                .foregroundStyle(Palette.brand)
+                .disabled(viewModel.hasNoTransactions)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 filterButton
             }
@@ -55,6 +71,12 @@ struct TransactionListView: View {
         // Assigning an equal array is a no-op, so this cannot loop.
         .onChange(of: snapshots, initial: true) { _, updated in
             viewModel.replaceSnapshots(updated, calendar: appEnvironment.calendar)
+        }
+        // The Envelopes tab's "waiting to be reconciled" link.
+        .onChange(of: router.wantsUnreconciledLines, initial: true) { _, wanted in
+            guard wanted else { return }
+            viewModel.criteria.reconciled = false
+            router.wantsUnreconciledLines = false
         }
         .task {
             viewModel.loadReferenceData(
@@ -88,7 +110,7 @@ struct TransactionListView: View {
     }
 
     private var ledgerList: some View {
-        List {
+        List(selection: $selection) {
             ForEach(viewModel.sections) { section in
                 SwiftUI.Section {
                     ForEach(section.transactions) { snapshot in
@@ -115,6 +137,7 @@ struct TransactionListView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .environment(\.editMode, .constant(isSelecting ? .active : .inactive))
     }
 
     private func row(for snapshot: TransactionSnapshot) -> some View {
@@ -137,6 +160,16 @@ struct TransactionListView: View {
             Button("Delete", role: .destructive) {
                 Task { await viewModel.delete(snapshot.id, using: appEnvironment.transactionService) }
             }
+        }
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            Button(snapshot.isReconciled ? "Unreconcile" : "Reconcile") {
+                Task {
+                    _ = await viewModel.setReconciled(
+                        [snapshot.id], !snapshot.isReconciled, using: appEnvironment.transactionService
+                    )
+                }
+            }
+            .tint(snapshot.isReconciled ? Palette.caution : Palette.positive)
         }
     }
 
@@ -190,6 +223,42 @@ struct TransactionListView: View {
 
     /// The one amber control on this screen, floating clear of the list so it is
     /// reachable with a thumb no matter how far the ledger has been scrolled.
+    /// Shown in reconcile mode in place of the New entry button.
+    private var reconcileBar: some View {
+        HStack(spacing: Spacing.m) {
+            Text(selection.isEmpty ? "Tick lines you've checked against the bank" : "\(selection.count) ticked")
+                .font(Typography.caption)
+                .foregroundStyle(Palette.textSecondary)
+                .lineLimit(2)
+            Spacer(minLength: Spacing.s)
+            Button("Not reconciled") { mark(false) }
+                .font(Typography.label)
+                .disabled(selection.isEmpty)
+            Button("Reconciled") { mark(true) }
+                .font(Typography.label)
+                .foregroundStyle(Palette.onAccent)
+                .padding(.horizontal, Spacing.m)
+                .frame(minHeight: Spacing.controlHeight)
+                .background(Palette.accent)
+                .clipShape(Capsule())
+                .disabled(selection.isEmpty)
+        }
+        .padding(Spacing.m)
+        .background(Palette.surfaceRaised)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .padding(.horizontal, Spacing.screenMargin)
+        .padding(.bottom, Spacing.l)
+    }
+
+    private func mark(_ isReconciled: Bool) {
+        let ids = Array(selection)
+        Task {
+            if await viewModel.setReconciled(ids, isReconciled, using: appEnvironment.transactionService) {
+                selection = []
+            }
+        }
+    }
+
     private var addButton: some View {
         Button {
             router.isPresentingTransactionEditor = true

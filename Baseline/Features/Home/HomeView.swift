@@ -136,12 +136,35 @@ struct HomeView: View {
     /// card directly below counts those entries regardless, so leaving them off this card
     /// would make the two halves of this screen disagree about how much money exists.
     private var netWorthSection: some View {
-        NetWorthCard(
-            totals: viewModel.currencyTotals,
-            unassignedTotals: viewModel.unassignedTotals,
-            fallbackCurrencyCode: viewModel.displayCurrencyCode,
-            hasMixedCurrencies: viewModel.hasMixedCurrencies,
-            balancesHidden: appEnvironment.balancesHidden
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            NetWorthCard(
+                totals: viewModel.currencyTotals,
+                unassignedTotals: viewModel.unassignedTotals,
+                fallbackCurrencyCode: viewModel.displayCurrencyCode,
+                hasMixedCurrencies: viewModel.hasMixedCurrencies,
+                balancesHidden: appEnvironment.balancesHidden
+            )
+
+            // Zero-based budgeting: net worth minus what the envelopes hold, as
+            // on the website's Home. Absent until an envelope has an amount.
+            if let left = leftToAssign {
+                LeftToAssignCard(
+                    amount: left.amount,
+                    currencyCode: left.currency,
+                    balancesHidden: appEnvironment.balancesHidden
+                )
+            }
+        }
+    }
+
+    private var leftToAssign: (amount: Int, currency: String)? {
+        let ledger = appEnvironment.ledger
+        return EnvelopeCalculator.leftToAssign(
+            accounts: ledger.accounts,
+            categories: ledger.categories,
+            entries: ledger.envelopeEntries,
+            transactions: ledger.transactions,
+            calendar: appEnvironment.calendar
         )
     }
 

@@ -62,6 +62,10 @@ final class AppRouter {
     /// widget or Shortcut will have to in Phase 2.
     var isPresentingTransactionEditor: Bool = false
 
+    /// Raised to make the Ledger show only lines not yet reconciled; the
+    /// ledger applies it to its filters and lowers it again.
+    var wantsUnreconciledLines: Bool = false
+
     init() {}
 
     /// Pops `tab` back to its root.
@@ -77,6 +81,14 @@ final class AppRouter {
         case .insights: insightsPath = []
         case .settings: settingsPath = []
         }
+    }
+
+    /// Opens the Ledger filtered to the lines not yet reconciled, from the
+    /// Envelopes tab's "waiting to be reconciled" link.
+    func showUnreconciledLines() {
+        selectedTab = .ledger
+        ledgerPath = []
+        wantsUnreconciledLines = true
     }
 
     /// Navigates to whatever `link` names.

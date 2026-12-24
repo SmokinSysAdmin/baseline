@@ -189,6 +189,7 @@ struct FirstRunSetupView: View {
         case .currency: return "Your currency"
         case .accounts: return "Your accounts"
         case .categories: return "Your categories"
+        case .envelopes: return "Your envelopes"
         case .summary: return "All set"
         }
     }
@@ -207,6 +208,7 @@ struct FirstRunSetupView: View {
         case .currency: SetupCurrencyStep(model: model)
         case .accounts: SetupAccountsStep(model: model)
         case .categories: SetupCategoriesStep(model: model)
+        case .envelopes: SetupEnvelopesStep(model: model)
         case .summary: SetupSummaryStep(model: model)
         }
     }

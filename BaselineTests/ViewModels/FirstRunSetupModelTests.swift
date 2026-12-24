@@ -117,6 +117,26 @@ final class FirstRunSetupModelTests: XCTestCase {
         XCTAssertEqual(categories, 17, "16 kept suggestions plus Kids")
     }
 
+    func testFinishingSavesEnvelopeAmountsForSpendingCategoriesOnly() async throws {
+        let model = FirstRunSetupModel(currency: "CAD")
+        let spending = try XCTUnwrap(model.envelopeCategories.first)
+        let income = try XCTUnwrap(model.categories.first { $0.draft.kind == .income })
+        XCTAssertFalse(model.envelopeCategories.contains { $0.id == income.id })
+
+        var field = MoneyFieldText()
+        field.text = "450"
+        model.envelopeAmounts[spending.id] = field
+        XCTAssertEqual(model.filledEnvelopeCount, 1)
+
+        let finished = await model.finish(using: service, today: "2026-12-24")
+
+        XCTAssertTrue(finished)
+        let starts = try await count("envelope_entries", where: "kind = 'start' AND amount_minor_units = 45000 AND as_of = '2026-12-24'")
+        XCTAssertEqual(starts, 1)
+        let all = try await count("envelope_entries")
+        XCTAssertEqual(all, 1, "empty envelopes are left to fill later")
+    }
+
     func testSkippingSavesTheDefaultsInTheChosenCurrency() async throws {
         let model = FirstRunSetupModel(currency: "EUR")
         let finished = await model.skip(using: service)

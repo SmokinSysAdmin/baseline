@@ -29,7 +29,8 @@ enum AppTab: String, CaseIterable, Hashable {
     /// around the collision later.
     case ledger
 
-    /// Monthly limits and how much of each is left.
+    /// Envelopes: what is set aside in each spending category. Named `budgets`
+    /// because raw values are persisted and must never be renamed.
     case budgets
 
     /// Trends and category breakdowns.
@@ -44,7 +45,7 @@ enum AppTab: String, CaseIterable, Hashable {
         switch self {
         case .home: return "Home"
         case .ledger: return "Ledger"
-        case .budgets: return "Budgets"
+        case .budgets: return "Envelopes"
         case .insights: return "Insights"
         case .settings: return "Settings"
         }

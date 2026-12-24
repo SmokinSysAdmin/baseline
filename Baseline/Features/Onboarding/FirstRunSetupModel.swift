@@ -54,7 +54,7 @@ struct SetupCategory: Identifiable, Equatable {
 final class FirstRunSetupModel {
 
     enum Step: Int, CaseIterable {
-        case currency, accounts, categories, summary
+        case currency, accounts, categories, envelopes, summary
     }
 
     var step: Step = .currency
@@ -72,6 +72,10 @@ final class FirstRunSetupModel {
 
     var accounts: [SetupAccount]
     var categories: [SetupCategory]
+
+    /// What's in each spending category's envelope today, by category. An
+    /// empty field leaves that envelope to be filled in later.
+    var envelopeAmounts: [SetupCategory.ID: MoneyFieldText] = [:]
 
     private(set) var errorMessage: String?
     private(set) var isSaving = false
@@ -92,6 +96,7 @@ final class FirstRunSetupModel {
         case .currency: return ValidationRules.isValidCurrencyCode(currency)
         case .accounts: return !accounts.isEmpty && accountErrors.isEmpty
         case .categories: return categoryErrors.isEmpty
+        case .envelopes: return true
         case .summary: return !isSaving
         }
     }
@@ -164,11 +169,35 @@ final class FirstRunSetupModel {
         return errors
     }
 
+    // MARK: - Envelopes
+
+    /// The chosen categories that get an envelope: spending ones, not income.
+    var envelopeCategories: [SetupCategory] {
+        categories.filter { $0.isIncluded && $0.draft.kind != .income }
+    }
+
+    /// How many envelopes have an amount typed in.
+    var filledEnvelopeCount: Int {
+        envelopeCategories.filter { !(envelopeAmounts[$0.id]?.text.isEmpty ?? true) }.count
+    }
+
+    /// The typed amounts, by lower-cased category name, for the save.
+    private var startingAmounts: [String: Int] {
+        var result: [String: Int] = [:]
+        for category in envelopeCategories {
+            guard let field = envelopeAmounts[category.id], !field.text.isEmpty else { continue }
+            result[category.draft.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] = field.money.minorUnits
+        }
+        return result
+    }
+
     // MARK: - Saving
 
-    /// Saves the choices. Returns `true` when the household is set up.
-    func finish(using service: HouseholdSetupService) async -> Bool {
-        await save(accounts: accounts.map(\.draft), categories: includedCategories, using: service)
+    /// - Parameter today: The day the envelope amounts count from, `yyyy-MM-dd`.
+    func finish(using service: HouseholdSetupService, today: String? = nil) async -> Bool {
+        let day = today ?? EnvelopeCalculator.day(Date(), calendar: .current)
+        return await save(accounts: accounts.map(\.draft), categories: includedCategories,
+                          startingAmounts: startingAmounts, asOf: day, using: service)
     }
 
     /// Sets the household up with the defaults: one Cash account in the
@@ -183,12 +212,17 @@ final class FirstRunSetupModel {
 
     func dismissError() { errorMessage = nil }
 
-    private func save(accounts: [AccountDraft], categories: [CategoryDraft], using service: HouseholdSetupService) async -> Bool {
+    private func save(
+        accounts: [AccountDraft], categories: [CategoryDraft],
+        startingAmounts: [String: Int] = [:], asOf: String? = nil,
+        using service: HouseholdSetupService
+    ) async -> Bool {
         guard !isSaving else { return false }
         isSaving = true
         defer { isSaving = false }
         do {
-            try await service.complete(accounts: accounts, categories: categories)
+            try await service.complete(accounts: accounts, categories: categories,
+                                       startingAmounts: startingAmounts, asOf: asOf)
             errorMessage = nil
             return true
         } catch let error as ServiceError {

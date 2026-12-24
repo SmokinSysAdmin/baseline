@@ -118,6 +118,12 @@ struct TransactionRow: View {
                     .font(Typography.caption)
                     .foregroundStyle(Palette.textTertiary)
                     .lineLimit(1)
+
+                if !snapshot.isReconciled {
+                    Text("Not reconciled")
+                        .font(Typography.caption)
+                        .foregroundStyle(Palette.caution)
+                }
             }
 
             Spacer(minLength: Spacing.s)

@@ -114,3 +114,33 @@ enum EnvelopeCalculator {
         netWorth - envelopes.reduce(0) { $0 + max($1.available ?? 0, 0) }
     }
 }
+
+extension EnvelopeCalculator {
+
+    /// The household's main currency: the first account in use's, so every
+    /// screen agrees (the website's `ledgerCurrency`).
+    static func householdCurrency(_ accounts: [AccountSnapshot]) -> String {
+        (accounts.first { !$0.isArchived } ?? accounts.first)?.currencyCode ?? "USD"
+    }
+
+    /// Net worth in one currency, as the Home screen totals it.
+    static func netWorth(in currency: String, accounts: [AccountSnapshot], transactions: [TransactionSnapshot]) -> Int {
+        AccountBalanceCalculator().combinedTotals(for: accounts, transactions: transactions)[currency]?.minorUnits ?? 0
+    }
+
+    /// "Left to put in envelopes" for the household, or `nil` while no
+    /// envelope has an amount yet, when there is no budget to compare against.
+    static func leftToAssign(
+        accounts: [AccountSnapshot],
+        categories: [CategorySnapshot],
+        entries: [EnvelopeEntrySnapshot],
+        transactions: [TransactionSnapshot],
+        calendar: Calendar
+    ) -> (amount: Int, currency: String)? {
+        let list = envelopes(categories: categories, entries: entries, transactions: transactions, calendar: calendar)
+        guard list.contains(where: { $0.available != nil }) else { return nil }
+        let currency = householdCurrency(accounts)
+        let worth = netWorth(in: currency, accounts: accounts, transactions: transactions)
+        return (leftToAssign(netWorth: worth, envelopes: list), currency)
+    }
+}

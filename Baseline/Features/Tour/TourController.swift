@@ -32,7 +32,7 @@ struct TourStep: Equatable, Sendable {
 
     static let all: [TourStep] = [
         TourStep(tab: .home, target: .tabBar,
-                 text: "Move around Baseline with the tabs along the bottom: Home, Ledger, Budgets, Insights and Settings.",
+                 text: "Move around Baseline with the tabs along the bottom: Home, Ledger, Envelopes, Insights and Settings.",
                  advance: .next),
         TourStep(tab: .home, target: nil,
                  text: "Home shows your balances, this month's spending and the bills coming up, at a glance.",
@@ -44,7 +44,7 @@ struct TourStep: Equatable, Sendable {
                  text: "There it is. Tap any entry to see or change it, or swipe it left to delete it.",
                  advance: .next),
         TourStep(tab: .budgets, target: nil,
-                 text: "Budgets set a monthly limit per category and show what's left as you spend.",
+                 text: "Envelopes hold the money set aside for each spending category. It carries over from month to month, and reconciled spending comes out of it.",
                  advance: .next),
         TourStep(tab: .insights, target: nil,
                  text: "Insights shows where your money goes, by category and over time.",

@@ -144,8 +144,11 @@ struct MainTabView: View {
     // MARK: - Budgets
 
     private func budgetsTab(path: Binding<[BudgetsRoute]>) -> some View {
+        // Envelopes took this tab's place, as on the website. The case keeps its
+        // `budgets` name (raw values are persisted); a budget deep link still
+        // opens that budget on top of it.
         NavigationStack(path: path) {
-            BudgetListView()
+            EnvelopesView()
                 .navigationDestination(for: BudgetsRoute.self) { route in
                     switch route {
                     case .budgetDetail(let id):
