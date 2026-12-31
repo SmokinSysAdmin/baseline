@@ -540,3 +540,12 @@ Stage 3 grew. Besides CSV transaction import, the owner wants: bulk categorising
 - Not fixed (MEDIUM, by decision): Left to put in envelopes uses net worth without entries that have no account, the same as the website.
 
 **Same day:** the owner deployed the `envelope_entries` sync stream in PowerSync Production (Sync Streams version 5). Envelope amounts now show on the phone (build 21), matching the website.
+
+---
+
+## Update — 2026-12-31: refunds into spending categories (build 22)
+
+- Owner report: when importing a credit, the only category choices were No category and Transfer. The household has no income categories, and money in could only take income or "both" categories.
+- Owner decision: **money in may also take a spending (expense) category**, where it counts as a refund back into that envelope. Money out still can't take an income category, and transfers still take none. The rule is the same in `categoryAllows` (`web/src/domain/types.ts`) and `CategoryKind.allows` (iOS); the server has no kind check.
+- Known effect: Insights shows a refund under money in, in its category. It doesn't reduce that category's spending.
+- The website is live; TestFlight **build 22** has the phone side. CI green.
