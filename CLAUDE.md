@@ -538,3 +538,5 @@ Stage 3 grew. Besides CSV transaction import, the owner wants: bulk categorising
 - CI is green: 528 tests, 0 failures, no code warnings. TestFlight **build 21** has all of this. Build 20 was cancelled while waiting for a Mac.
 - **Owner action:** `powersync/sync-config.yaml` now includes `envelope_entries`. The owner must deploy it in the PowerSync dashboard (Production) or the phone's Envelopes tab stays empty. Not yet confirmed.
 - Not fixed (MEDIUM, by decision): Left to put in envelopes uses net worth without entries that have no account, the same as the website.
+
+**Same day:** the owner deployed the `envelope_entries` sync stream in PowerSync Production (Sync Streams version 5). Envelope amounts now show on the phone (build 21), matching the website.
