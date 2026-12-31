@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// The state behind the account editor: one ``AccountDraft`` assembled from the
-/// fields on screen, plus the keypad accumulator that feeds the opening balance.
+/// fields on screen, plus the amount field that feeds the opening balance.
 ///
 /// ## The opening balance may be negative, and the sign is its own control
 /// A credit card does not start at zero — its opening balance is the statement
@@ -11,9 +11,8 @@ import Observation
 /// either direction and never rejects a minus sign (see
 /// `AccountDraft.openingBalance`).
 ///
-/// `MoneyInputBuffer` only accepts digits — deliberately, so no locale's decimal
-/// separator is ever parsed — so there is no minus key to press. The sign is
-/// therefore a separate, explicit control (``isOpeningBalanceNegative``) rather
+/// The decimal number pad has no minus key, and ``MoneyFieldText`` drops one
+/// anyway. The sign is therefore a separate, explicit control (``isOpeningBalanceNegative``) rather
 /// than a character in the input, which also means the user can see the direction
 /// of the balance stated in words instead of inferring it from one thin glyph.
 ///
@@ -64,12 +63,14 @@ final class AccountEditorViewModel {
     /// Whether the opening balance is money owed rather than money held.
     var isOpeningBalanceNegative: Bool
 
-    /// The digits typed so far. Read-only from outside: every change goes
-    /// through ``appendDigit(_:)`` or ``deleteDigit()``.
-    private(set) var buffer: MoneyInputBuffer
+    /// The balance's size as typed; the sign is ``isOpeningBalanceNegative``.
+    private var balanceField: MoneyFieldText
 
     /// Text for an ``ErrorBanner``: a failed save.
     private(set) var errorMessage: String?
+
+    /// While a save is in flight, so a second tap cannot save twice.
+    private(set) var isSaving = false
 
     let intent: Intent
 
@@ -86,7 +87,7 @@ final class AccountEditorViewModel {
 
     /// - Parameters:
     ///   - existing: The account to edit, or `nil` to create one.
-    ///   - accountService: The only write path. Never a `ModelContext`.
+    ///   - accountService: The only write path.
     ///   - defaultCurrencyCode: What a new account starts in. Passed in — from
     ///     the accounts already on file — rather than hardcoded here, so the
     ///     second account a non-dollar user creates does not default to USD.
@@ -105,7 +106,7 @@ final class AccountEditorViewModel {
             self.symbolName = existing.symbolName
             self.colorHex = existing.colorHex
             self.isOpeningBalanceNegative = existing.openingBalance.isNegative
-            self.buffer = Self.makeBuffer(for: existing.openingBalance)
+            self.balanceField = MoneyFieldText(money: existing.openingBalance)
             self.sortIndex = existing.sortIndex
         } else {
             self.intent = .create
@@ -115,7 +116,7 @@ final class AccountEditorViewModel {
             self.symbolName = Self.defaultSymbolName
             self.colorHex = Self.defaultColorHex
             self.isOpeningBalanceNegative = false
-            self.buffer = MoneyInputBuffer()
+            self.balanceField = MoneyFieldText()
             self.sortIndex = 0
         }
     }
@@ -125,7 +126,7 @@ final class AccountEditorViewModel {
     /// The signed opening balance: the typed magnitude, negated when the user
     /// has said this account starts in debt.
     var openingBalance: Money {
-        isOpeningBalanceNegative ? buffer.money.negated : buffer.money
+        isOpeningBalanceNegative ? balanceField.money.negated : balanceField.money
     }
 
     /// What will be persisted. The name is trimmed here, so the value that is
@@ -155,7 +156,7 @@ final class AccountEditorViewModel {
     var isPristine: Bool {
         !isEditingExistingAccount
             && name.isEmpty
-            && buffer.digits.isEmpty
+            && openingBalanceText.isEmpty
             && !isOpeningBalanceNegative
     }
 
@@ -169,9 +170,11 @@ final class AccountEditorViewModel {
 
     // MARK: - Amount entry
 
-    func appendDigit(_ digit: Int) { buffer.append(digit: digit) }
-
-    func deleteDigit() { buffer.deleteLast() }
+    /// The balance as typed: `755` is 755.00.
+    var openingBalanceText: String {
+        get { balanceField.text }
+        set { balanceField.text = newValue }
+    }
 
     /// Flips the opening balance between held and owed.
     func toggleOpeningBalanceSign() { isOpeningBalanceNegative.toggle() }
@@ -183,7 +186,11 @@ final class AccountEditorViewModel {
     /// A `Bool` rather than `throws` because there is exactly one thing the
     /// caller does with the answer — dismiss, or stay open — and the reason for a
     /// failure is already on ``errorMessage`` in words written for a person.
-    func save() -> Bool {
+    func save() async -> Bool {
+        guard !isSaving else { return false }
+        isSaving = true
+        defer { isSaving = false }
+
         let errors = validationErrors
         guard errors.isEmpty else {
             errorMessage = ServiceError.validationFailed(errors).message
@@ -193,9 +200,9 @@ final class AccountEditorViewModel {
         do {
             switch intent {
             case .create:
-                try accountService.create(draft)
+                try await accountService.create(draft)
             case .edit(let id):
-                try accountService.update(id, with: draft)
+                try await accountService.update(id, with: draft)
             }
             errorMessage = nil
             return true
@@ -232,20 +239,5 @@ final class AccountEditorViewModel {
     private func message(for candidates: [ValidationError]) -> String? {
         guard !isPristine else { return nil }
         return validationErrors.first { candidates.contains($0) }?.message
-    }
-
-    /// Seeds a buffer so backspacing an existing balance behaves exactly as it
-    /// would for one just typed. The magnitude's minor units are re-typed into
-    /// it, digit by digit; the `if let` keeps a force-unwrap out of a loop over
-    /// characters that are always digits.
-    private static func makeBuffer(for money: Money) -> MoneyInputBuffer {
-        var buffer = MoneyInputBuffer()
-        guard !money.isZero else { return buffer }
-        for character in String(money.magnitude.minorUnits) {
-            if let digit = character.wholeNumberValue {
-                buffer.append(digit: digit)
-            }
-        }
-        return buffer
     }
 }

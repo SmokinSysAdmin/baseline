@@ -46,6 +46,7 @@ struct TransactionFilterSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.xl) {
                     directionSection
+                    reconciledSection
                     accountSection
                     categorySection
                     clearButton
@@ -69,6 +70,13 @@ struct TransactionFilterSheet: View {
         VStack(alignment: .leading, spacing: Spacing.m) {
             SectionHeader(title: "Direction", subtitle: "Money out, money in, or both")
             ScopeSelector(titles: ["Both", "Out", "In"], selectedIndex: directionIndex)
+        }
+    }
+
+    private var reconciledSection: some View {
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            SectionHeader(title: "Reconciled", subtitle: "Envelopes only count reconciled lines")
+            ScopeSelector(titles: ["Both", "Not yet", "Reconciled"], selectedIndex: reconciledIndex)
         }
     }
 
@@ -170,6 +178,26 @@ struct TransactionFilterSheet: View {
                 case 1: criteria.kinds = [.expense]
                 case 2: criteria.kinds = [.income]
                 default: criteria.kinds = []
+                }
+            }
+        )
+    }
+
+    /// "Both", "Not yet" or "Reconciled", as the criteria's optional flag.
+    private var reconciledIndex: Binding<Int> {
+        Binding(
+            get: {
+                switch criteria.reconciled {
+                case .some(false): return 1
+                case .some(true): return 2
+                case .none: return 0
+                }
+            },
+            set: { newValue in
+                switch newValue {
+                case 1: criteria.reconciled = false
+                case 2: criteria.reconciled = true
+                default: criteria.reconciled = nil
                 }
             }
         )

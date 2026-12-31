@@ -37,7 +37,7 @@ struct RecurringEditorView: View {
             initialValue: RecurringEditorViewModel(
                 existing: existing,
                 anchorDate: environment.calendar.normalizedDayStart(for: anchorDate),
-                writer: RecurringRuleWriter(context: environment.modelContext),
+                writer: environment.recurringService,
                 accounts: environment.accounts,
                 categories: environment.categories,
                 calendar: environment.calendar
@@ -69,9 +69,9 @@ struct RecurringEditorView: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
-                    if viewModel.save() { dismiss() }
+                    Task { if await viewModel.save() { dismiss() } }
                 }
-                .disabled(!viewModel.canSave)
+                .disabled(!viewModel.canSave || viewModel.isSaving)
             }
         }
         .sheet(isPresented: $isPresentingAccountPicker) {
@@ -116,18 +116,11 @@ struct RecurringEditorView: View {
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     fieldLabel(viewModel.kind == .expense ? "Amount out, each time" : "Amount in, each time")
 
-                    HStack(spacing: Spacing.s) {
-                        Text(viewModel.currencyCode)
-                            .font(Typography.numericCaption)
-                            .foregroundStyle(Palette.textTertiary)
-
-                        TextField("0.00", text: $viewModel.amountText)
-                            .font(Typography.numeric)
-                            .foregroundStyle(Palette.textPrimary)
-                            .multilineTextAlignment(.trailing)
-                            .keyboardType(.numberPad)
-                            .accessibilityLabel("Amount for each occurrence")
-                    }
+                    AmountField(
+                        text: $viewModel.amountText,
+                        currencyCode: viewModel.currencyCode,
+                        accessibilityLabel: "Amount for each occurrence"
+                    )
 
                     fieldError(viewModel.amountErrorMessage)
                 }
@@ -376,7 +369,6 @@ struct RecurringEditorView: View {
     NavigationStack {
         RecurringEditorView(environment: PreviewSupport.environment)
     }
-    .modelContainer(PreviewSupport.container)
     .environment(PreviewSupport.environment)
     .preferredColorScheme(.dark)
 }

@@ -37,3 +37,10 @@ fastlane/test_output/
 
 # The template is safe to commit; the filled-in copy is not.
 !.env.example
+
+# Real bank exports supplied by the owner for building the CSV importer.
+# Real financial data: never commit them. Test fixtures must be synthetic.
+/csv/
+/CSV/
+*.csv
+!web/src/**/fixtures/*.csv

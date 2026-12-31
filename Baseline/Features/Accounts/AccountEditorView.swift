@@ -3,12 +3,11 @@ import SwiftUI
 /// The form for creating or editing one account.
 ///
 /// ## Why the opening balance leads
-/// It is the only field that needs a keypad, and it is the field a user is most
+/// It is the only amount on the form, and it is the field a user is most
 /// likely to get wrong: everything else is a name or a choice, but an opening
 /// balance typed with the wrong sign makes every balance in the app wrong from
 /// then on. So it sits at the top at display size, with the held/owed control
-/// directly beneath the figure where the consequence of the choice is legible,
-/// and the keypad under that.
+/// directly beneath the figure where the consequence of the choice is legible.
 ///
 /// ## Why the view model is built in `init`
 /// ``AccountEditorViewModel`` needs `AccountService`, which lives on
@@ -51,7 +50,6 @@ struct AccountEditorView: View {
                     }
 
                     openingBalanceCard
-                    keypad
                     detailsCard
                     appearanceCard
                 }
@@ -66,7 +64,7 @@ struct AccountEditorView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { attemptSave() }
-                        .disabled(!viewModel.canSave)
+                        .disabled(!viewModel.canSave || viewModel.isSaving)
                 }
             }
             .sheet(isPresented: $isPresentingSymbolPicker) {
@@ -90,13 +88,12 @@ struct AccountEditorView: View {
                     .font(Typography.caption)
                     .foregroundStyle(Palette.textTertiary)
 
-                AmountLabel(
-                    text: AccountBalanceStyle.text(
-                        viewModel.openingBalance,
-                        currencyCode: viewModel.currencyCode
-                    ),
-                    tone: AccountBalanceStyle.tone(for: viewModel.openingBalance),
-                    emphasis: .display
+                AmountField(
+                    text: $viewModel.openingBalanceText,
+                    currencyCode: viewModel.currencyCode,
+                    accessibilityLabel: "Opening balance",
+                    size: .display,
+                    tint: AccountBalanceStyle.tone(for: viewModel.openingBalance).color
                 )
 
                 signControl
@@ -109,8 +106,8 @@ struct AccountEditorView: View {
     ///
     /// A negative opening balance is entirely legitimate — a card being tracked
     /// from its statement balance starts in debt — and nothing here blocks it.
-    /// The keypad emits digits only (`MoneyInputBuffer` never parses a separator
-    /// or a sign), so this control is what supplies the direction.
+    /// The number pad has no minus key, so this control is what supplies the
+    /// direction.
     private var signControl: some View {
         Toggle(isOn: $viewModel.isOpeningBalanceNegative) {
             VStack(alignment: .leading, spacing: Spacing.hair) {
@@ -124,16 +121,6 @@ struct AccountEditorView: View {
             }
         }
         .tint(Palette.brand)
-    }
-
-    private var keypad: some View {
-        AmountKeypad(
-            submitTitle: "Save",
-            isSubmitEnabled: viewModel.canSave,
-            onDigit: { viewModel.appendDigit($0) },
-            onDelete: { viewModel.deleteDigit() },
-            onSubmit: { attemptSave() }
-        )
     }
 
     // MARK: - Details
@@ -283,8 +270,10 @@ struct AccountEditorView: View {
 
     /// Saves and closes, or stays open with the reason on the banner.
     private func attemptSave() {
-        if viewModel.save() {
-            dismiss()
+        Task {
+            if await viewModel.save() {
+                dismiss()
+            }
         }
     }
 }

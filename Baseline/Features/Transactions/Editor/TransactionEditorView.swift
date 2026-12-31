@@ -1,14 +1,14 @@
 import SwiftUI
 
-/// The entry form: a keypad-first sheet for creating or editing one transaction.
+/// The entry form: an amount-first sheet for creating or editing one transaction.
 ///
 /// ## Why the amount comes first and everything else after
 /// The amount is the only field a person always knows the moment they open this
 /// screen, and it is the only one that needs a full-width control. So it sits at
-/// the top at display size with the keypad directly under it, and the choices that
-/// can be made in any order — direction, category, account, date, labels — sit
-/// below. Someone recording a coffee can type four digits and hit Save without
-/// ever scrolling.
+/// the top at display size, with the number pad already open for a new entry, and
+/// the choices that can be made in any order — direction, category, account, date,
+/// labels — sit below. Someone recording a coffee can type the amount and hit Save
+/// without ever scrolling.
 ///
 /// ## Why the view model is built in `init`
 /// ``TransactionEditorViewModel`` needs the service and both repositories, which
@@ -25,6 +25,8 @@ import SwiftUI
 struct TransactionEditorView: View {
 
     @Environment(\.dismiss) private var dismiss
+
+    @Environment(TourController.self) private var tour: TourController?
 
     @State private var viewModel: TransactionEditorViewModel
     @State private var isPresentingCategoryPicker = false
@@ -49,6 +51,13 @@ struct TransactionEditorView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: Spacing.l) {
+                    if tour?.phase == .editing {
+                        ErrorBanner(
+                            message: "Type the amount, choose spending or income, pick an account and a category, then tap Save. If this is just a test, you can delete it at the end of the tour.",
+                            tone: .info
+                        )
+                    }
+
                     if let errorMessage = viewModel.errorMessage {
                         ErrorBanner(message: errorMessage) {
                             viewModel.dismissError()
@@ -57,7 +66,9 @@ struct TransactionEditorView: View {
 
                     amountCard
                     directionSelector
-                    keypad
+                    if viewModel.kind.isTransfer {
+                        transferDirectionSelector
+                    }
                     detailsCard
                 }
                 .padding(.horizontal, Spacing.screenMargin)
@@ -71,7 +82,7 @@ struct TransactionEditorView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { attemptSave() }
-                        .disabled(!viewModel.canSave)
+                        .disabled(!viewModel.canSave || viewModel.isSaving)
                 }
             }
             .sheet(isPresented: $isPresentingCategoryPicker) {
@@ -101,14 +112,17 @@ struct TransactionEditorView: View {
     private var amountCard: some View {
         SurfaceCard {
             VStack(alignment: .leading, spacing: Spacing.xs) {
-                Text(viewModel.kind == .expense ? "Money out" : "Money in")
+                Text(viewModel.kind.sign < 0 ? "Money out" : "Money in")
                     .font(Typography.caption)
                     .foregroundStyle(Palette.textTertiary)
 
-                AmountLabel(
-                    text: amountText,
-                    tone: LedgerStyle.tone(for: viewModel.kind),
-                    emphasis: .display
+                AmountField(
+                    text: $viewModel.amountText,
+                    currencyCode: viewModel.currencyCode,
+                    accessibilityLabel: viewModel.kind.sign < 0 ? "Amount out" : "Amount in",
+                    size: .display,
+                    tint: LedgerStyle.tone(for: viewModel.kind).color,
+                    focusOnAppear: !viewModel.isEditingExistingEntry
                 )
 
                 fieldError(viewModel.amountErrorMessage)
@@ -116,32 +130,28 @@ struct TransactionEditorView: View {
         }
     }
 
-    /// The magnitude only — `signStyle: .none`. The caption above and the colour of
-    /// the figure already say which direction this is, and a minus sign in front of
-    /// a number the user is mid-way through typing reads as part of the number.
-    private var amountText: String {
-        LedgerStyle.amountText(
-            viewModel.draft.amount,
-            kind: viewModel.kind,
-            currencyCode: viewModel.currencyCode,
-            signStyle: .none
-        )
-    }
-
-    private var keypad: some View {
-        AmountKeypad(
-            submitTitle: "Save",
-            isSubmitEnabled: viewModel.canSave,
-            onDigit: { viewModel.appendDigit($0) },
-            onDelete: { viewModel.deleteDigit() },
-            onSubmit: { attemptSave() }
-        )
-    }
-
     // MARK: - Direction
 
     private var directionSelector: some View {
-        ScopeSelector(titles: ["Expense", "Income"], selectedIndex: kindIndex)
+        ScopeSelector(titles: ["Expense", "Income", "Transfer"], selectedIndex: kindIndex)
+    }
+
+    /// A transfer moves money between two of the household's own accounts, so
+    /// it needs a direction relative to the account chosen below, not a category.
+    private var transferDirectionSelector: some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            ScopeSelector(titles: ["Out of this account", "Into this account"], selectedIndex: transferIndex)
+            Text("A transfer moves money between your own accounts, like paying a credit card. It is not spending or income, so it has no category.")
+                .font(Typography.caption)
+                .foregroundStyle(Palette.textTertiary)
+        }
+    }
+
+    private var transferIndex: Binding<Int> {
+        Binding(
+            get: { viewModel.kind == .transferIn ? 1 : 0 },
+            set: { viewModel.kind = $0 == 1 ? .transferIn : .transferOut }
+        )
     }
 
     /// `ScopeSelector` is index-based so the design system never has to know what
@@ -150,8 +160,20 @@ struct TransactionEditorView: View {
     /// now-disallowed category from surviving a flip.
     private var kindIndex: Binding<Int> {
         Binding(
-            get: { viewModel.kind == .expense ? 0 : 1 },
-            set: { viewModel.kind = $0 == 0 ? .expense : .income }
+            get: {
+                switch viewModel.kind {
+                case .expense: return 0
+                case .income: return 1
+                case .transferIn, .transferOut: return 2
+                }
+            },
+            set: { index in
+                switch index {
+                case 0: viewModel.kind = .expense
+                case 1: viewModel.kind = .income
+                default: if !viewModel.kind.isTransfer { viewModel.kind = .transferOut }
+                }
+            }
         )
     }
 
@@ -160,8 +182,10 @@ struct TransactionEditorView: View {
     private var detailsCard: some View {
         SurfaceCard {
             VStack(alignment: .leading, spacing: Spacing.l) {
-                categoryRow
-                divider
+                if !viewModel.kind.isTransfer {
+                    categoryRow
+                    divider
+                }
                 accountRow
                 divider
                 dateRow
@@ -288,8 +312,10 @@ struct TransactionEditorView: View {
 
     /// Saves and closes, or stays open with the reason on the banner.
     private func attemptSave() {
-        if viewModel.save() {
-            dismiss()
+        Task {
+            if await viewModel.save() {
+                dismiss()
+            }
         }
     }
 }

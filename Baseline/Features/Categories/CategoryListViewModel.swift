@@ -32,7 +32,7 @@ struct CategoryKindGroup: Identifiable, Equatable {
 /// sheet needs, and the outcome of the last archive or delete.
 ///
 /// Like ``AccountListViewModel``, it derives rather than fetches — the rows arrive
-/// from the view's `@Query` so that every write updates the screen without a
+/// from the ledger store so that every write updates the screen without a
 /// refresh call. See `TransactionListView` for the full argument.
 @Observable
 @MainActor
@@ -127,23 +127,23 @@ final class CategoryListViewModel {
     /// Offered for system categories too: a built-in category cannot be deleted,
     /// but a user who never wants to see "Uncategorized" in a picker is entitled
     /// to hide it, and the service allows exactly that.
-    func archive(_ id: UUID, using service: CategoryService) {
-        perform(fallback: "Couldn't hide that category. Please try again.") {
-            try service.archive(id)
+    func archive(_ id: UUID, using service: CategoryService) async {
+        await perform(fallback: "Couldn't hide that category. Please try again.") {
+            try await service.archive(id)
         }
     }
 
-    func unarchive(_ id: UUID, using service: CategoryService) {
-        perform(fallback: "Couldn't restore that category. Please try again.") {
-            try service.unarchive(id)
+    func unarchive(_ id: UUID, using service: CategoryService) async {
+        await perform(fallback: "Couldn't restore that category. Please try again.") {
+            try await service.unarchive(id)
         }
     }
 
     /// Permanently removes the category, moving everything that referenced it to
     /// `destinationID` — or to the seeded system category when that is `nil`.
-    func delete(_ id: UUID, reassigningTo destinationID: UUID?, using service: CategoryService) {
-        perform(fallback: "Couldn't delete that category. Please try again.") {
-            try service.delete(id, reassigningTo: destinationID)
+    func delete(_ id: UUID, reassigningTo destinationID: UUID?, using service: CategoryService) async {
+        await perform(fallback: "Couldn't delete that category. Please try again.") {
+            try await service.delete(id, reassigningTo: destinationID)
         }
     }
 
@@ -151,9 +151,9 @@ final class CategoryListViewModel {
 
     // MARK: - Private
 
-    private func perform(fallback: String, _ work: () throws -> Void) {
+    private func perform(fallback: String, _ work: () async throws -> Void) async {
         do {
-            try work()
+            try await work()
             errorMessage = nil
         } catch {
             if let serviceError = error as? ServiceError {

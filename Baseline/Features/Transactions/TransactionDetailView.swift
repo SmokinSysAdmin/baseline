@@ -47,8 +47,10 @@ struct TransactionDetailView: View {
             content
         }
         .navigationTitle("Entry")
-        .task { load() }
-        .sheet(item: $editingSnapshot, onDismiss: { load() }) { editing in
+        // Re-resolved whenever the ledger changes: after an edit here, and when
+        // another family member changes or deletes this entry.
+        .onChange(of: appEnvironment.ledger.transactions, initial: true) { load() }
+        .sheet(item: $editingSnapshot) { editing in
             TransactionEditorView(environment: appEnvironment, existing: editing)
         }
         .confirmationDialog(
@@ -56,7 +58,7 @@ struct TransactionDetailView: View {
             isPresented: $isConfirmingDelete,
             titleVisibility: .visible
         ) {
-            Button("Delete", role: .destructive) { delete() }
+            Button("Delete", role: .destructive) { Task { await delete() } }
             Button("Keep it", role: .cancel) {}
         } message: {
             Text("It will be removed from every total and report. This can't be undone.")
@@ -199,8 +201,7 @@ struct TransactionDetailView: View {
 
     // MARK: - Data
 
-    /// Re-resolves the entry. Called on appearance and again whenever the editor
-    /// closes, since an edit changes every value on this screen.
+    /// Re-resolves the entry from the ledger store.
     private func load() {
         do {
             snapshot = try appEnvironment.transactions.byID(transactionID)
@@ -212,9 +213,9 @@ struct TransactionDetailView: View {
         isResolved = true
     }
 
-    private func delete() {
+    private func delete() async {
         do {
-            try appEnvironment.transactionService.delete(transactionID)
+            try await appEnvironment.transactionService.delete(transactionID)
             snapshot = nil
             errorMessage = nil
         } catch {
@@ -235,14 +236,12 @@ struct TransactionDetailView: View {
     NavigationStack {
         TransactionDetailView(transactionID: PreviewSupport.sampleTransactionID)
     }
-    .modelContainer(PreviewSupport.container)
     .environment(PreviewSupport.environment)
     .preferredColorScheme(.dark)
 }
 
 #Preview("Deleted entry") {
     NavigationStack { TransactionDetailView(transactionID: UUID()) }
-        .modelContainer(PreviewSupport.container)
         .environment(PreviewSupport.environment)
         .preferredColorScheme(.dark)
 }

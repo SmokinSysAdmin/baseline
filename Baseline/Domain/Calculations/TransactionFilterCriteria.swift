@@ -36,6 +36,10 @@ struct TransactionFilterCriteria: Equatable, Sendable {
     /// `payee`. An empty string means no search constraint.
     var searchText: String
 
+    /// `false` shows only lines not yet reconciled, `true` only reconciled
+    /// ones, `nil` both.
+    var reconciled: Bool?
+
     init(
         accountIDs: Set<UUID> = [],
         categoryIDs: Set<UUID> = [],
@@ -43,7 +47,8 @@ struct TransactionFilterCriteria: Equatable, Sendable {
         minAmount: Money? = nil,
         maxAmount: Money? = nil,
         dateRange: DateRange? = nil,
-        searchText: String = ""
+        searchText: String = "",
+        reconciled: Bool? = nil
     ) {
         self.accountIDs = accountIDs
         self.categoryIDs = categoryIDs
@@ -52,6 +57,7 @@ struct TransactionFilterCriteria: Equatable, Sendable {
         self.maxAmount = maxAmount
         self.dateRange = dateRange
         self.searchText = searchText
+        self.reconciled = reconciled
     }
 
     /// `true` when every axis above is unconstrained, i.e. applying this
@@ -64,5 +70,6 @@ struct TransactionFilterCriteria: Equatable, Sendable {
             && maxAmount == nil
             && dateRange == nil
             && searchText.isEmpty
+            && reconciled == nil
     }
 }

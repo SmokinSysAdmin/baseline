@@ -1,0 +1,176 @@
+{
+  "rcu.csv": {
+    "preset": "rcu",
+    "lines": [
+      {
+        "row": 1,
+        "date": "2026-12-09",
+        "description": "Online Transfer DR",
+        "amount": -62500,
+        "balance": 1013713,
+        "fingerprint": "b22663447ebaa27b3c5b1d1284ba7d73953f9e043993b27f9125fa1477d1fdc2"
+      },
+      {
+        "row": 2,
+        "date": "2026-12-08",
+        "description": "Grocery Store Purchase",
+        "amount": -4250,
+        "balance": 1076213,
+        "fingerprint": "7077d682e1ddfce8e66ee686a30c7137902e847cdcd529d822a64f01643952d1"
+      },
+      {
+        "row": 3,
+        "date": "2026-11-20",
+        "description": "Pre-Authorized Credit Sample Employer",
+        "amount": 25500,
+        "balance": 1080463,
+        "fingerprint": "647f99819e1c28713f6fbd51581559336297654a8a087c71b1738581b05c52fe"
+      },
+      {
+        "row": 4,
+        "date": "2026-11-20",
+        "description": "Pre-Authorized Credit Sample Employer",
+        "amount": 25500,
+        "balance": 1105963,
+        "fingerprint": "67b8aef2eddb045b4c9991acd815e65fc7b8b690d4587b7e4a8fed474aba9924"
+      }
+    ],
+    "skippedRows": [
+      5
+    ]
+  },
+  "acu.csv": {
+    "preset": "acu",
+    "lines": [
+      {
+        "row": 2,
+        "date": "2026-12-11",
+        "description": "External Deposit,Payroll Deposit Example Co 000111",
+        "amount": 148975,
+        "balance": 782379,
+        "fingerprint": "2463541b683bbc25641cba5e328439d310697e75408452960b4cff748431b2c9"
+      },
+      {
+        "row": 3,
+        "date": "2026-12-10",
+        "description": "Point Of Sale Withdrawal, CORNER MARKET TOWNMBCA",
+        "amount": -1886,
+        "balance": 633404,
+        "fingerprint": "724f98c8412250f41aabdae8677924c4919a37ab5b33e49e25e593a26cd0cdae"
+      },
+      {
+        "row": 4,
+        "date": "2026-12-10",
+        "description": "e-Transfer - Debit,Payee: Friend",
+        "amount": -2300,
+        "balance": 635290,
+        "fingerprint": "ac64e25ba6b29f9d5f3f77c33d14f3c3c332e4a1999c7537c2634cbb45139be4"
+      }
+    ],
+    "skippedRows": [
+      5
+    ]
+  },
+  "scotia-visa.csv": {
+    "preset": "scotia-visa",
+    "lines": [
+      {
+        "row": 2,
+        "date": "2026-12-04",
+        "description": "payment - thank you - abc",
+        "amount": 41303,
+        "balance": null,
+        "fingerprint": "365986d4b53a841d581890ea63fd308ea1f551264b5643b5ef5c968ae19a1e19"
+      },
+      {
+        "row": 3,
+        "date": "2026-11-30",
+        "description": "sample warehouse ca",
+        "amount": -3149,
+        "balance": null,
+        "fingerprint": "a72d327c5b8672288e0627605d3b02cc701c79b7046b0037d7871949c63173f8"
+      },
+      {
+        "row": 4,
+        "date": "2026-11-30",
+        "description": "sample warehouse ca",
+        "amount": -3149,
+        "balance": null,
+        "fingerprint": "31b391dbbda063ffbce01460959edae53226763635ef0be23ab703974019d107"
+      }
+    ],
+    "skippedRows": [
+      5
+    ]
+  },
+  "rbc-visa.csv": {
+    "preset": "rbc-visa",
+    "lines": [
+      {
+        "row": 2,
+        "date": "2026-10-12",
+        "description": "PAYMENT - THANK YOU / PAIEMENT - MERCI",
+        "amount": 5800,
+        "balance": null,
+        "fingerprint": "e99b22cc45b18bcd7882bf589b2894d0f955663038aa9d1c69856c4c4ff8aa8f"
+      },
+      {
+        "row": 3,
+        "date": "2026-10-13",
+        "description": "TOWN DENTAL CLINIC TOWN",
+        "amount": -10066,
+        "balance": null,
+        "fingerprint": "8f9015eb21899143fb71ce5b46a6814c80ab78c2b3b9f6a0e64bed0e05748805"
+      },
+      {
+        "row": 4,
+        "date": "2026-12-09",
+        "description": "ONLINE MARKETPLACE 000000",
+        "amount": -437,
+        "balance": null,
+        "fingerprint": "2df8b386c8f1e434b7928e3ee8800f9f2ac5566da7ba924ed75f7c5ce76611b5"
+      }
+    ],
+    "skippedRows": [
+      5
+    ]
+  },
+  "pc-financial.csv": {
+    "preset": "pc-financial",
+    "lines": [
+      {
+        "row": 2,
+        "date": "2026-12-10",
+        "description": "ONLINE STORE*AB12CD",
+        "amount": -2524,
+        "balance": null,
+        "fingerprint": "5a49d797bc246438f77d848236f9a4edae7c13dbe60a9a40e2b6b48e59b6b19d"
+      },
+      {
+        "row": 3,
+        "date": "2026-12-08",
+        "description": "Payment THANK YOU",
+        "amount": 4500,
+        "balance": null,
+        "fingerprint": "f6dac9a28ae64a15fae4cea6f1adaf03951b0696a874aac3f69e43d060cdf391"
+      },
+      {
+        "row": 4,
+        "date": "2026-11-30",
+        "description": "Purchase Interest",
+        "amount": -310,
+        "balance": null,
+        "fingerprint": "ab30902d37514904e1e2d878c0471ad91ae58349544cd7b2978076ce0271c650"
+      },
+      {
+        "row": 5,
+        "date": "2025-11-17",
+        "description": "ONLINE STORE*AB12CD",
+        "amount": 2524,
+        "balance": null,
+        "fingerprint": "c3486b29dcd817981d34d4105dd4e1fcbd8d31c25884d816d26f9617a4fcfb8a"
+      }
+    ],
+    "skippedRows": []
+  }
+}

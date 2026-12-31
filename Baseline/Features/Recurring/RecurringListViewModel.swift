@@ -45,8 +45,8 @@ enum RecurringDueGroup: String, CaseIterable, Identifiable {
 /// The recurring screen's state: every rule, grouped by when it is next owed a posting.
 ///
 /// ## What it owns and what it does not
-/// Derivation, not fetching — the rules arrive from the view's `@Query`, so a rule
-/// posted, paused or deleted reaches this screen because SwiftData re-ran the query. The
+/// Derivation, not fetching — the rules arrive from the ledger store, so a rule
+/// posted, paused or deleted reaches this screen because the store updated. The
 /// account and category *labels* do come from repositories here, because
 /// `RecurringRuleSnapshot` carries only ids; see ``RecurringEntry``.
 ///
@@ -176,10 +176,10 @@ final class RecurringListViewModel {
     /// distinguishable from "posted" without a second query — and it is reported as a
     /// plain status, because tapping Post on a rule that is already up to date is a
     /// reasonable thing to do and not a failure.
-    func post(_ id: UUID, using service: RecurringPostingService, asOf: Date = Date()) {
+    func post(_ id: UUID, using service: RecurringService, asOf: Date = Date()) async {
         let name = rules.first { $0.id == id }?.name ?? "That item"
         do {
-            let posted = try service.postSingle(ruleID: id, asOf: asOf, calendar: calendar)
+            let posted = try await service.postSingle(ruleID: id, asOf: asOf, calendar: calendar)
             statusMessage = posted > 0
                 ? "Posted \(name) to your ledger."
                 : "\(name) has nothing due yet — nothing was added."
@@ -191,20 +191,19 @@ final class RecurringListViewModel {
 
     /// Pauses or resumes a rule. A paused rule produces no due occurrences at all, so
     /// it stops posting without losing its history or its settings.
-    func setActive(_ id: UUID, isActive: Bool, using writer: RecurringRuleWriter) {
-        perform(fallback: "Couldn't change that item. Please try again.") {
-            try writer.setActive(id, isActive: isActive, calendar: calendar)
+    func setActive(_ id: UUID, isActive: Bool, using service: RecurringService) async {
+        await perform(fallback: "Couldn't change that item. Please try again.") {
+            try await service.setActive(id, isActive: isActive, calendar: calendar)
         }
     }
 
     /// Deletes a rule.
     ///
-    /// Transactions it already posted are untouched: they reference their origin rule
-    /// through a plain `UUID?`, with no relationship to cascade or nullify, which is the
-    /// guarantee `RecurringRuleRecord` gets by not modelling that edge at all.
-    func delete(_ id: UUID, using writer: RecurringRuleWriter) {
-        perform(fallback: "Couldn't delete that item. Please try again.") {
-            try writer.delete(id)
+    /// Transactions it already posted are untouched; the server clears their link
+    /// to the deleted rule.
+    func delete(_ id: UUID, using service: RecurringService) async {
+        await perform(fallback: "Couldn't delete that item. Please try again.") {
+            try await service.delete(id)
         }
     }
 
@@ -223,9 +222,9 @@ final class RecurringListViewModel {
         return lhs.rule.name < rhs.rule.name
     }
 
-    private func perform(fallback: String, _ work: () throws -> Void) {
+    private func perform(fallback: String, _ work: () async throws -> Void) async {
         do {
-            try work()
+            try await work()
             errorMessage = nil
         } catch {
             report(error, fallback: fallback)

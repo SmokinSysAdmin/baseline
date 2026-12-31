@@ -1,50 +1,29 @@
-import SwiftData
 import SwiftUI
 
 /// The ledger: every transaction, grouped by day, newest first.
 ///
-/// ## Where the rows come from — `@Query`, deliberately
-/// This screen reads its rows with `@Query` rather than through
-/// ``TransactionRepository``, and the choice is worth stating because the rest of
-/// the app leans the other way. `@Query` is re-run by SwiftData whenever the
-/// context it watches saves, and every write in this feature goes through
-/// `TransactionService` on that same `mainContext`. So creating, editing or
-/// deleting an entry updates this list with no refresh call anywhere — which is
-/// the one thing a repository-backed list cannot promise, because it depends on
-/// every future call site remembering to re-fetch. The query itself is the
-/// simplest one SwiftData offers: a sort on a primitive column, no `#Predicate`
-/// (banned project-wide), no relationship traversal.
+/// ## Where the rows come from
+/// Straight from ``LedgerStore``, which PowerSync keeps current. Creating,
+/// editing or deleting an entry, here or on another family member's phone,
+/// updates this list with no refresh call anywhere.
 ///
 /// Filtering, searching and grouping then happen **in Swift**, in
-/// ``TransactionListViewModel``, over `TransactionSnapshot` values — the same
-/// "fetch slightly wider and narrow it in memory" rule `RecordPredicates`
-/// documents.
-///
-/// ## Why the records are mapped to snapshots immediately
-/// `TransactionMapper.snapshots(from:)` is applied at the top of the screen so
-/// nothing below this file ever holds a `@Model` object. That keeps the row view
-/// previewable from a plain value, keeps the view model testable with no
-/// persistence stack, and avoids a view body reading a relationship (`record
-/// .category?.name`), which is a per-row fault against the store.
+/// ``TransactionListViewModel``, over `TransactionSnapshot` values.
 struct TransactionListView: View {
 
     @Environment(AppEnvironment.self) private var appEnvironment
     @Environment(AppRouter.self) private var router
-
-    /// Newest first, sorted by the store on a plain `Date` column. The same
-    /// ordering `SwiftDataTransactionRepository` uses, for the same reason: a
-    /// `SortDescriptor` can only reference a persisted primitive, never the
-    /// `kind` enum bridge.
-    @Query(sort: \TransactionRecord.date, order: .reverse)
-    private var records: [TransactionRecord]
+    @Environment(TourController.self) private var tour: TourController?
 
     @State private var viewModel = TransactionListViewModel()
     @State private var isPresentingFilters = false
+    /// Reconcile mode: rows get tick boxes and the bottom bar marks the ticked ones.
+    @State private var isSelecting = false
+    @State private var selection: Set<UUID> = []
 
-    /// The rows as domain values. Recomputed per body pass, which is a `map` over
-    /// an already-materialized fetch result.
+    /// Newest first.
     private var snapshots: [TransactionSnapshot] {
-        TransactionMapper.snapshots(from: records)
+        appEnvironment.ledger.transactions
     }
 
     var body: some View {
@@ -56,11 +35,24 @@ struct TransactionListView: View {
         ZStack(alignment: .bottomTrailing) {
             Palette.canvas.ignoresSafeArea()
             content
-            addButton
+            if isSelecting {
+                reconcileBar
+            } else {
+                addButton
+            }
         }
         .navigationTitle("Ledger")
         .searchable(text: $viewModel.criteria.searchText, prompt: "Search payee or note")
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button(isSelecting ? "Done" : "Reconcile") {
+                    isSelecting.toggle()
+                    selection = []
+                }
+                .font(Typography.label)
+                .foregroundStyle(Palette.brand)
+                .disabled(viewModel.hasNoTransactions)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 filterButton
             }
@@ -75,11 +67,16 @@ struct TransactionListView: View {
         .sheet(isPresented: $router.isPresentingTransactionEditor) {
             TransactionEditorView(environment: appEnvironment)
         }
-        // `initial: true` so the first body pass hands the rows over; without it
-        // the list would stay empty until something changed in the store.
+        // `initial: true` so the first body pass hands the rows over.
         // Assigning an equal array is a no-op, so this cannot loop.
         .onChange(of: snapshots, initial: true) { _, updated in
             viewModel.replaceSnapshots(updated, calendar: appEnvironment.calendar)
+        }
+        // The Envelopes tab's "waiting to be reconciled" link.
+        .onChange(of: router.wantsUnreconciledLines, initial: true) { _, wanted in
+            guard wanted else { return }
+            viewModel.criteria.reconciled = false
+            router.wantsUnreconciledLines = false
         }
         .task {
             viewModel.loadReferenceData(
@@ -113,7 +110,7 @@ struct TransactionListView: View {
     }
 
     private var ledgerList: some View {
-        List {
+        List(selection: $selection) {
             ForEach(viewModel.sections) { section in
                 SwiftUI.Section {
                     ForEach(section.transactions) { snapshot in
@@ -137,14 +134,22 @@ struct TransactionListView: View {
                 .frame(height: Spacing.section)
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
+                .selectionDisabled()
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .environment(\.editMode, .constant(isSelecting ? .active : .inactive))
     }
 
     private func row(for snapshot: TransactionSnapshot) -> some View {
         NavigationLink(value: LedgerRoute.transactionDetail(snapshot.id)) {
             TransactionRow(snapshot: snapshot, balancesHidden: appEnvironment.balancesHidden)
+        }
+        // The guided tour points at the entry made during it.
+        .background {
+            if snapshot.id == tour?.createdEntryID {
+                Color.clear.tourTarget(.newestEntry)
+            }
         }
         .listRowInsets(rowInsets)
         .listRowBackground(Palette.canvas)
@@ -154,8 +159,18 @@ struct TransactionListView: View {
         .listRowSeparator(.hidden)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button("Delete", role: .destructive) {
-                viewModel.delete(snapshot.id, using: appEnvironment.transactionService)
+                Task { await viewModel.delete(snapshot.id, using: appEnvironment.transactionService) }
             }
+        }
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            Button(snapshot.isReconciled ? "Unreconcile" : "Reconcile") {
+                Task {
+                    _ = await viewModel.setReconciled(
+                        [snapshot.id], !snapshot.isReconciled, using: appEnvironment.transactionService
+                    )
+                }
+            }
+            .tint(snapshot.isReconciled ? Palette.caution : Palette.positive)
         }
     }
 
@@ -207,6 +222,47 @@ struct TransactionListView: View {
         .accessibilityLabel(viewModel.isFiltered ? "Filters, active" : "Filters")
     }
 
+    /// Shown in reconcile mode in place of the New entry button.
+    private var reconcileBar: some View {
+        HStack(spacing: Spacing.m) {
+            Text(selection.isEmpty ? "Tick lines you've checked against the bank" : "\(selection.count) ticked")
+                .onChange(of: viewModel.criteria) { _, _ in selection = [] }
+                .font(Typography.caption)
+                .foregroundStyle(Palette.textSecondary)
+                .lineLimit(2)
+            Spacer(minLength: Spacing.s)
+            Button("Not reconciled") { mark(false) }
+                .font(Typography.label)
+                .disabled(selection.isEmpty)
+            Button("Reconciled") { mark(true) }
+                .font(Typography.label)
+                .foregroundStyle(Palette.onAccent)
+                .padding(.horizontal, Spacing.m)
+                .frame(minHeight: Spacing.controlHeight)
+                .background(Palette.accent)
+                .clipShape(Capsule())
+                .disabled(selection.isEmpty)
+        }
+        .padding(Spacing.m)
+        .background(Palette.surfaceRaised)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .padding(.horizontal, Spacing.screenMargin)
+        .padding(.bottom, Spacing.l)
+    }
+
+    private func mark(_ isReconciled: Bool) {
+        // Only lines still on screen: a search or filter may have hidden some
+        // that were ticked earlier.
+        let visible = Set(viewModel.sections.flatMap { $0.transactions.map(\.id) })
+        let ids = Array(selection.intersection(visible))
+        guard !ids.isEmpty else { selection = []; return }
+        Task {
+            if await viewModel.setReconciled(ids, isReconciled, using: appEnvironment.transactionService) {
+                selection = []
+            }
+        }
+    }
+
     /// The one amber control on this screen, floating clear of the list so it is
     /// reachable with a thumb no matter how far the ledger has been scrolled.
     private var addButton: some View {
@@ -225,6 +281,8 @@ struct TransactionListView: View {
             .clipShape(Capsule())
         }
         .buttonStyle(.plain)
+        // Measured before the padding, so the tour highlights the pill itself.
+        .tourTarget(.newEntryButton)
         .padding(.trailing, Spacing.screenMargin)
         .padding(.bottom, Spacing.xl)
         .accessibilityLabel("Add an entry")
@@ -233,7 +291,6 @@ struct TransactionListView: View {
 
 #Preview {
     NavigationStack { TransactionListView() }
-        .modelContainer(PreviewSupport.container)
         .environment(PreviewSupport.environment)
         .environment(PreviewSupport.router)
         .preferredColorScheme(.dark)

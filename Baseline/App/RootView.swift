@@ -1,246 +1,365 @@
-import SwiftData
 import SwiftUI
 
-/// The app's content root: the lock gate, the tab shell, and the two pieces of
-/// launch work that must happen exactly once per appearance.
+/// The app's content root: the lock gate, then whichever of sign-in, household
+/// setup or the ledger the session is ready for.
 ///
-/// ## Why the launch work lives in a `.task` and not in an `init`
-/// Seeding and the recurring catch-up pass are both *writes*, and both are
-/// triggered from a single `.task` on this view rather than from `BaselineApp.init`
-/// or from any view's `init`. Three reasons, each of which has bitten real apps:
-///
-/// * **An `App` and a view may both be initialized more than once.** SwiftUI
-///   creates and discards view values freely, a scene can be rebuilt, and an iPad
-///   can show two windows of the same app. Work in an `init` runs an unpredictable
-///   number of times, so any write placed there needs its own idempotency story on
-///   top of the one the data layer already has.
-/// * **Previews run the same code.** Xcode's canvas instantiates this view
-///   repeatedly against a throwaway container; an `init` that seeds would seed on
-///   every canvas refresh.
-/// * **An `init` has nowhere to report a failure.** There is no view on screen and
-///   no state to set, so a thrown error can only be swallowed or crash the launch.
-///   From a `.task` there is a banner to put it in — which is what
-///   ``launchFailureMessage`` is.
-///
-/// `.task` also runs *after* the container is resolved and the environment is
-/// injected, which an `init` cannot guarantee.
-///
-/// ## Why nothing is written when storage has degraded
-/// When the app is running on the throwaway in-memory container, both launch
-/// writes are skipped. The recurring pass is simply pointless there (an empty
-/// store has no rules), and seeding a container that is discarded at the end of
-/// the session buys the user nothing while writing the `UserDefaults` seed stamp,
-/// which **outlives the in-memory store**. That stamp is no longer able to
-/// suppress a later real seed — ``DataSeeder`` asks the store, not the stamp —
-/// but writing a "this store is seeded" record on behalf of a store that is about
-/// to cease to exist is still a lie in a file that survives, so it is not done.
+/// ## Why the lock gate wraps everything
+/// A signed-out phone shows nothing private, but the gate is still outermost so
+/// there is exactly one place that decides whether content may exist, and the
+/// privacy cover behaves the same on every screen.
 struct RootView: View {
 
-    private let appEnvironment: AppEnvironment
+    private let session: AppSession
     private let router: AppRouter
     private let lockController: AppLockController
-    private let storageFailure: StorageUnavailableBanner.Cause?
+    private let settings: any SettingsStore
+    private let authenticator: any BiometricAuthenticating
+    @State private var appearanceState: AppearanceState
 
-    /// Dependencies are passed in rather than read from the environment.
-    ///
-    /// This view is created by ``BaselineApp`` at the one point where all three
-    /// objects definitely exist. Reading them back out of the environment would
-    /// mean either an optional to unwrap on every use or a non-optional
-    /// `@Environment` lookup that traps if an injection line is ever forgotten —
-    /// a runtime failure where an initializer parameter gives a compile error.
-    /// The same objects *are* also injected into the environment, for the feature
-    /// views further down that cannot be handed them directly.
-    ///
-    /// - Parameter storageFailure: `nil` on a healthy launch. Non-`nil` when the
-    ///   app is running on the in-memory fallback container, carrying *why* — the
-    ///   banner's two causes read very differently to a user, and this view is not
-    ///   in a position to work out which one applies. ``BaselineApp`` derives it
-    ///   from the resolution's `persistentStoreError`.
+    /// Dependencies are passed in rather than read from the environment, so a
+    /// missing injection is a compile error instead of a runtime trap.
     init(
-        appEnvironment: AppEnvironment,
+        session: AppSession,
         router: AppRouter,
         lockController: AppLockController,
-        storageFailure: StorageUnavailableBanner.Cause?
+        settings: any SettingsStore,
+        authenticator: any BiometricAuthenticating
     ) {
-        self.appEnvironment = appEnvironment
+        self.session = session
         self.router = router
         self.lockController = lockController
-        self.storageFailure = storageFailure
+        self.settings = settings
+        self.authenticator = authenticator
+        _appearanceState = State(initialValue: AppearanceState(settings: settings))
     }
-
-    /// Whether this session is running on the in-memory fallback.
-    ///
-    /// The launch writes only care *that* storage degraded, not why, so they read
-    /// this rather than matching on the cause and having to be revisited every
-    /// time a case is added.
-    private var storageIsFallback: Bool { storageFailure != nil }
-
-    @Environment(\.scenePhase) private var scenePhase
-
-    /// Set when a launch write fails. Dismissible, unlike the storage banner:
-    /// this one describes a single failed operation that will be retried on the
-    /// next foreground, not a condition that lasts the whole session.
-    @State private var launchFailureMessage: String?
-
-    /// Guards the launch work against a second `.task` invocation.
-    ///
-    /// `.task` runs once per appearance, and an appearance can happen again — a
-    /// scene rebuild, a second window. The data layer is idempotent, so a repeat
-    /// would be harmless rather than wrong; this flag just keeps it from being
-    /// paid for twice.
-    @State private var hasRunLaunchWork = false
 
     var body: some View {
         AppLockGate(controller: lockController) {
-            VStack(spacing: 0) {
-                if let storageFailure {
-                    StorageUnavailableBanner(cause: storageFailure)
-                }
-
-                if let launchFailureMessage {
-                    ErrorBanner(message: launchFailureMessage) {
-                        self.launchFailureMessage = nil
-                    }
-                    .padding(.horizontal, Spacing.screenMargin)
-                    .padding(.top, Spacing.s)
-                }
-
-                MainTabView(
-                    router: router,
-                    appEnvironment: appEnvironment,
-                    lockController: lockController
-                )
-            }
-            .background(Palette.canvas)
+            content
         }
-        // On the gate rather than inside its content closure, and the difference
-        // is visible at launch. `AppLockGate` does not *cover* the content while
-        // locked, it declines to build it (see the type's own note), so a
-        // `.preferredColorScheme` declared in that closure would not exist while
-        // the lock screen is up — the one screen a user sees before anything else
-        // would render in whatever scheme the system felt like, then snap to
-        // theirs the instant they unlocked.
-        //
-        // Read from `AppEnvironment.appearance`, the observable mirror, and not
-        // from `settings.appearance`: the store is not observable, so a theme
-        // change in Settings would leave this modifier holding the old value until
-        // something unrelated forced a redraw. This is the single place the
-        // preference is applied for a launch that has a container; `BaselineApp`
-        // deliberately no longer applies it too.
-        .preferredColorScheme(appEnvironment.appearance.preferredColorScheme)
-        // Outside the gate on purpose: seeding and the catch-up pass must happen
-        // whether or not the user has unlocked yet, so the app is ready the
-        // instant they do. Neither draws anything.
+        // Outside the gate so the lock screen itself is drawn in the user's
+        // scheme. This is the only place the scheme is applied: an outer
+        // `.preferredColorScheme` overrides inner ones, so a second copy lower
+        // down would be ignored. `AppEnvironment` writes the same state.
+        .preferredColorScheme(appearanceState.appearance.preferredColorScheme)
         .task {
-            await runLaunchWork()
+            session.start()
+            // Also called from `AppLockGate`'s own `.task`; `bootstrap()` is
+            // re-entrant, and the gate cannot rely on its caller remembering it.
+            await lockController.bootstrap()
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch session.phase {
+        case .starting:
+            ZStack {
+                Palette.canvas.ignoresSafeArea()
+                ProgressView()
+            }
+        case .signedOut:
+            SignInView(session: session)
+        case .choosingHousehold:
+            HouseholdSetupView(session: session)
+        case .householdLookupFailed:
+            HouseholdLookupFailedView(session: session)
+        case .ready(let ledger):
+            SignedInRoot(
+                ledger: ledger,
+                session: session,
+                router: router,
+                lockController: lockController,
+                settings: settings,
+                appearanceState: appearanceState,
+                authenticator: authenticator
+            )
+            // A different household, or an erased one, is a different
+            // environment, not an update.
+            .id("\(ledger.householdID.ledgerText)-\(session.ledgerGeneration)")
+        }
+    }
+}
+
+/// The tab shell for one open household, and the recurring catch-up pass.
+///
+/// ## Why the catch-up pass runs on every foreground
+/// It is cheap and idempotent (a second run with the same `asOf` inserts
+/// nothing), and it is what makes a bill dated "today" appear for someone who
+/// left the app open overnight. Two family phones running it at once post the
+/// same rows: each occurrence's id is derived, not random.
+private struct SignedInRoot: View {
+
+    private let router: AppRouter
+    private let lockController: AppLockController
+    private let session: AppSession
+
+    @State private var appEnvironment: AppEnvironment
+    @State private var launchFailureMessage: String?
+    @State private var legacySummary: LegacyLedgerImporter.Summary?
+    @State private var importResult: String?
+    @State private var firstRun: FirstRunState = .checking
+    @State private var tour: TourController
+    @Environment(\.scenePhase) private var scenePhase
+
+    /// Whether the tutorial or setup still has to be shown before the ledger.
+    private enum FirstRunState: Equatable {
+        /// Waiting for the household to sync, so its accounts are on the phone.
+        case checking
+        case needed(setup: Bool, tutorial: Bool)
+        case done
+    }
+
+    init(
+        ledger: LedgerContext,
+        session: AppSession,
+        router: AppRouter,
+        lockController: AppLockController,
+        settings: any SettingsStore,
+        appearanceState: AppearanceState,
+        authenticator: any BiometricAuthenticating
+    ) {
+        self.router = router
+        self.lockController = lockController
+        self.session = session
+        _tour = State(initialValue: TourController(userID: ledger.userID))
+        _appEnvironment = State(initialValue: AppEnvironment(
+            ledger: ledger,
+            session: session,
+            settings: settings,
+            appearanceState: appearanceState,
+            authenticator: authenticator
+        ))
+    }
+
+    var body: some View {
+        Group {
+            switch firstRun {
+            case .checking:
+                ZStack {
+                    Palette.canvas.ignoresSafeArea()
+                    VStack(spacing: Spacing.m) {
+                        ProgressView()
+                        Text("Getting your household ready\u{2026}")
+                            .font(Typography.body)
+                            .foregroundStyle(Palette.textSecondary)
+                    }
+                }
+            case .needed(let setup, let tutorial):
+                FirstRunView(
+                    needsSetup: setup,
+                    showTutorial: tutorial,
+                    service: HouseholdSetupService(writer: appEnvironment.ledgerContext.writer)
+                ) {
+                    firstRun = .done
+                }
+            case .done:
+                ledgerShell
+            }
+        }
+        .environment(appEnvironment)
+        .environment(tour)
+        .task {
+            await checkFirstRun()
+        }
+    }
+
+    /// Decides whether this household still needs setting up. A household with
+    /// no accounts has not finished setup: setup saves its accounts and
+    /// categories in one transaction, so there is no in-between state.
+    private func checkFirstRun() async {
+        let context = appEnvironment.ledgerContext
+        try? await context.database.waitForFirstSync()
+        func accountCount() async -> Int {
+            (try? await context.database.get(
+                sql: "SELECT count(*) FROM accounts WHERE household_id = ?",
+                parameters: [context.householdID.ledgerText]
+            ) { row in try row.getInt(index: 0) }) ?? 0
+        }
+        var accounts = await accountCount()
+        if session.consumeExpectsEmptyLedger() {
+            // Just erased: the deletions are on their way down from the server.
+            for _ in 0..<60 where accounts > 0 {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                accounts = await accountCount()
+            }
+        }
+        let setup = accounts == 0
+        let tutorial = !TutorialView.hasBeenSeen
+        firstRun = (setup || tutorial) ? .needed(setup: setup, tutorial: tutorial) : .done
+    }
+
+    private var ledgerShell: some View {
+        VStack(spacing: 0) {
+            if let launchFailureMessage {
+                ErrorBanner(message: launchFailureMessage) {
+                    self.launchFailureMessage = nil
+                }
+                .padding(.horizontal, Spacing.screenMargin)
+                .padding(.top, Spacing.s)
+            }
+
+            syncProblems
+
+            MainTabView(
+                router: router,
+                appEnvironment: appEnvironment,
+                lockController: lockController
+            )
+        }
+        .background(Palette.canvas)
+        .tourOverlay(tour) { deleteEntry in
+            Task { await finishTour(deletingEntry: deleteEntry) }
+        }
+        .task {
+            await postDueRecurrences()
+            await offerLegacyImport()
+            // After the import offer, so two things never ask at once.
+            if legacySummary == nil { tour.startIfNeeded() }
+        }
+        .onChange(of: legacySummary == nil) { _, answered in
+            if answered { tour.startIfNeeded() }
+        }
+        // Each step shows its own tab.
+        .onChange(of: tour.current?.tab) { _, tab in
+            if let tab { router.selectedTab = tab }
+        }
+        // The first-entry step hands over to the real editor and back.
+        .onChange(of: router.isPresentingTransactionEditor) { _, presenting in
+            let entries = Set(appEnvironment.ledger.transactions.map(\.id))
+            if presenting {
+                tour.editorOpened(existingEntries: entries)
+            } else {
+                Task { await noticeNewEntry(before: entries) }
+            }
+        }
+        .alert(
+            "Bring over this phone's ledger?",
+            isPresented: Binding(get: { legacySummary != nil }, set: { if !$0 { legacySummary = nil } }),
+            presenting: legacySummary
+        ) { _ in
+            Button("Add to household") { Task { await importLegacy() } }
+            Button("Not now", role: .cancel) {}
+            Button("Don't add it", role: .destructive) {
+                LegacyLedgerImporter(userID: appEnvironment.ledgerContext.userID).markDecided()
+            }
+        } message: { summary in
+            Text(Self.describe(summary))
+        }
+        .alert(
+            "Ledger added",
+            isPresented: Binding(get: { importResult != nil }, set: { if !$0 { importResult = nil } }),
+            presenting: importResult
+        ) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { message in
+            Text(message)
         }
         .onChange(of: scenePhase) { _, newPhase in
             guard newPhase == .active else { return }
-            // Re-run on every foreground. The pass is designed to be cheap and
-            // idempotent — a second run with the same `asOf` inserts nothing —
-            // and it is the only thing that makes a bill dated "today" appear
-            // for a user who left the app open overnight.
-            postDueRecurrences()
+            Task { await postDueRecurrences() }
         }
     }
 
-    // MARK: - Launch work
-
-    private func runLaunchWork() async {
-        // Called here as well as from `AppLockGate`'s own `.task`, which is safe
-        // by design: `bootstrap()` is explicitly documented as re-entrant and
-        // returns immediately while an authentication attempt is in flight. The
-        // duplication is deliberate — the gate cannot rely on its caller
-        // remembering this line, and forgetting it would fail *open*.
-        await lockController.bootstrap()
-
-        guard !hasRunLaunchWork else { return }
-        hasRunLaunchWork = true
-
-        guard !storageIsFallback else { return }
-
-        seedIfNeeded()
-        postDueRecurrences()
+    /// Waits briefly for a just-saved entry to arrive in the ledger store,
+    /// then tells the tour whether one was made.
+    private func noticeNewEntry(before: Set<UUID>) async {
+        var entries = Set(appEnvironment.ledger.transactions.map(\.id))
+        for _ in 0..<20 where entries == before {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            entries = Set(appEnvironment.ledger.transactions.map(\.id))
+        }
+        tour.editorClosed(currentEntries: entries)
     }
 
-    private func seedIfNeeded() {
+    private func finishTour(deletingEntry: Bool) async {
+        if deletingEntry, let id = tour.createdEntryID {
+            do {
+                try await appEnvironment.transactionService.delete(id)
+            } catch {
+                launchFailureMessage = "Couldn't delete the test entry. You can swipe it left in the Ledger to delete it."
+            }
+        }
+        tour.forgetCreatedEntry()
+        tour.skip()
+        router.selectedTab = .home
+    }
+
+    /// Problems the user must hear about: changes the server refused, and a
+    /// ledger that stopped refreshing.
+    @ViewBuilder
+    private var syncProblems: some View {
+        let ledger = appEnvironment.ledger
+        if !ledger.rejectedChanges.isEmpty {
+            let count = ledger.rejectedChanges.count
+            ErrorBanner(
+                message: "\(count) change\(count == 1 ? "" : "s") from this phone couldn't be saved to your household, usually because another phone deleted what \(count == 1 ? "it" : "they") referred to. Please re-enter \(count == 1 ? "it" : "them") if still needed."
+            ) {
+                Task { await ledger.clearRejectedChanges() }
+            }
+            .padding(.horizontal, Spacing.screenMargin)
+            .padding(.top, Spacing.s)
+        }
+        if ledger.failure != nil || ledger.unreadableRowCount > 0 {
+            ErrorBanner(message: "Part of your ledger couldn't be loaded on this phone. Close Baseline and open it again; if this keeps happening, update the app.")
+                .padding(.horizontal, Spacing.screenMargin)
+                .padding(.top, Spacing.s)
+        }
+    }
+
+    /// Offers, once, to copy a ledger recorded before sync into the household.
+    ///
+    /// Waits for the first sync so the household's own categories and accounts
+    /// are on the phone to match against; offline, the offer simply comes later.
+    private func offerLegacyImport() async {
+        let importer = LegacyLedgerImporter(userID: appEnvironment.ledgerContext.userID)
+        guard !importer.isDecided else { return }
         do {
-            try DataSeeder().seedIfNeeded(context: appEnvironment.modelContext)
+            try await appEnvironment.ledgerContext.database.waitForFirstSync()
         } catch {
-            report(error, fallback: "Couldn't set up your starting accounts and categories. They'll be added next time the app opens.")
+            return
+        }
+        legacySummary = await importer.pendingSummary(for: appEnvironment.ledgerContext.writer)
+    }
+
+    private func importLegacy() async {
+        do {
+            let summary = try await LegacyLedgerImporter(userID: appEnvironment.ledgerContext.userID)
+                .importAll(into: appEnvironment.ledgerContext.writer)
+            importResult = "Added " + Self.describe(summary, prefix: false)
+                + "."
+        } catch let serviceError as ServiceError {
+            launchFailureMessage = serviceError.message
+        } catch {
+            launchFailureMessage = "Couldn't add this phone's ledger. Nothing was changed; you'll be asked again next time."
         }
     }
 
-    private func postDueRecurrences() {
-        guard !storageIsFallback else { return }
+    private static func describe(_ summary: LegacyLedgerImporter.Summary, prefix: Bool = true) -> String {
+        let parts = [
+            (summary.transactions, "entry", "entries"),
+            (summary.accounts, "account", "accounts"),
+            (summary.categories, "category", "categories"),
+            (summary.recurringRules, "recurring item", "recurring items"),
+            (summary.budgets, "budget", "budgets"),
+        ]
+        .filter { $0.0 > 0 }
+        .map { "\($0.0) \($0.0 == 1 ? $0.1 : $0.2)" }
+        let list = ListFormatter.localizedString(byJoining: parts)
+        guard prefix else { return list }
+        return "This phone has \(list) recorded before Baseline started syncing. Add them to your household so the whole family sees them?"
+    }
 
+    private func postDueRecurrences() async {
         do {
-            try appEnvironment.recurringPostingService.postDueOccurrences(
+            try await appEnvironment.recurringService.postDueOccurrences(
                 asOf: Date(),
                 calendar: appEnvironment.calendar
             )
-        } catch {
-            report(error, fallback: "Couldn't add your recurring items. They'll be added next time the app opens.")
-        }
-    }
-
-    /// Surfaces a failure as a banner.
-    ///
-    /// `ServiceError` already carries copy written for a user, so that is
-    /// preferred; anything else gets the caller's sentence rather than a raw
-    /// `localizedDescription`, which tends to be framework jargon. Either way the
-    /// error is *shown* — never swallowed, and never a reason to crash: nothing
-    /// either of these two operations does is required for the app to be usable.
-    private func report(_ error: Error, fallback: String) {
-        if let serviceError = error as? ServiceError {
+        } catch let serviceError as ServiceError {
             launchFailureMessage = serviceError.message
-        } else {
-            launchFailureMessage = fallback
+        } catch {
+            launchFailureMessage = "Couldn't add your recurring items. They'll be added next time the app opens."
         }
     }
-}
-
-#Preview {
-    RootView(
-        appEnvironment: PreviewSupport.environment,
-        router: PreviewSupport.router,
-        lockController: PreviewSupport.lockController,
-        storageFailure: nil
-    )
-    .modelContainer(PreviewSupport.container)
-    .environment(PreviewSupport.environment)
-    .environment(PreviewSupport.router)
-    .environment(PreviewSupport.lockController)
-    .tint(Palette.accent)
-    .preferredColorScheme(.dark)
-}
-
-#Preview("Storage unavailable") {
-    RootView(
-        appEnvironment: PreviewSupport.environment,
-        router: PreviewSupport.router,
-        lockController: PreviewSupport.lockController,
-        storageFailure: .storeUnreadable
-    )
-    .modelContainer(PreviewSupport.container)
-    .environment(PreviewSupport.environment)
-    .environment(PreviewSupport.router)
-    .environment(PreviewSupport.lockController)
-    .tint(Palette.accent)
-    .preferredColorScheme(.dark)
-}
-
-#Preview("Backup protection unavailable") {
-    RootView(
-        appEnvironment: PreviewSupport.environment,
-        router: PreviewSupport.router,
-        lockController: PreviewSupport.lockController,
-        storageFailure: .backupProtectionUnavailable
-    )
-    .modelContainer(PreviewSupport.container)
-    .environment(PreviewSupport.environment)
-    .environment(PreviewSupport.router)
-    .environment(PreviewSupport.lockController)
-    .tint(Palette.accent)
-    .preferredColorScheme(.dark)
 }

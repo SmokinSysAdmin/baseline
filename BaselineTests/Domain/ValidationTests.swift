@@ -166,15 +166,15 @@ final class ValidationTests: XCTestCase {
         XCTAssertEqual(TransactionDraftValidator().validate(draft), [.missingCategory])
     }
 
-    func testIncomeTransactionInExpenseOnlyCategoryIsRejected() throws {
+    func testExpenseTransactionInIncomeOnlyCategoryIsRejected() throws {
         let draft = TransactionDraft(
             amount: Money(minorUnits: 500),
-            kind: .income,
+            kind: .expense,
             date: Date(timeIntervalSinceReferenceDate: 0),
             accountID: UUID(),
             categoryID: UUID()
         )
-        let category = CategorySnapshot(name: "Rent", kind: .expense)
+        let category = CategorySnapshot(name: "Salary", kind: .income)
         let calendar = utcCalendar()
         let errors = TransactionDraftValidator().validate(
             draft,
@@ -183,6 +183,19 @@ final class ValidationTests: XCTestCase {
             calendar: calendar
         )
         XCTAssertEqual(errors, [.categoryKindMismatch])
+    }
+
+    /// Money in on a spending category is a refund into its envelope.
+    func testIncomeTransactionInSpendingCategoryIsARefund() throws {
+        let calendar = utcCalendar()
+        let now = try fixedNow(calendar)
+        let draft = TransactionDraft(
+            amount: Money(minorUnits: 500), kind: .income, date: now, accountID: UUID(), categoryID: UUID()
+        )
+        let errors = TransactionDraftValidator().validate(
+            draft, category: CategorySnapshot(name: "Rent", kind: .expense), now: now, calendar: calendar
+        )
+        XCTAssertFalse(errors.contains(.categoryKindMismatch))
     }
 
     func testBothKindCategoryAcceptsEitherTransactionKind() throws {
