@@ -124,8 +124,13 @@ export const TRANSFER_LABEL = { name: 'Transfer', symbolName: 'arrow.left.arrow.
 
 export const signedAmount = (t: Pick<Transaction, 'amount' | 'kind'>): number => t.amount * signOf(t.kind)
 
+/**
+ * Which categories may tag an entry. Money in may also go to a spending
+ * category: that is a refund, and it goes back into the category's envelope.
+ * Money out never takes an income category, and a transfer takes none.
+ */
 export const categoryAllows = (category: CategoryKind, kind: TransactionKind): boolean =>
-  !isTransfer(kind) && (category === 'both' || category === kind)
+  !isTransfer(kind) && (category === 'both' || category === kind || (category === 'expense' && kind === 'income'))
 
 export const UNCATEGORIZED = { name: 'Uncategorized', symbolName: 'tag.fill', colorHex: '#5C6B6E' }
 export const UNASSIGNED_ACCOUNT_NAME = 'Unassigned'

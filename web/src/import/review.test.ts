@@ -36,10 +36,14 @@ describe('the import review', () => {
   })
 
   it('categorises every ticked line the category suits, and counts the rest', () => {
-    const { rows, notApplied } = applyCategory(review(), all, groceries)
-    expect(rows.map((r) => r.categoryID)).toEqual(['groceries', 'groceries', null, null, null])
-    expect(notApplied).toBe(2) // the two lines of money in; the duplicate is not counted
-    expect(applyCategory(rows, new Set(['c']), pay).rows[2].categoryID).toBe('pay')
+    // A spending category suits money in too: it's a refund.
+    const spending = applyCategory(review(), all, groceries)
+    expect(spending.notApplied).toBe(0)
+    expect(spending.rows.filter((r) => r.categoryID === 'groceries')).toHaveLength(4) // not the duplicate
+    // An income category only suits money in.
+    const income = applyCategory(review(), all, pay)
+    expect(income.rows.filter((r) => r.categoryID === 'pay')).toHaveLength(2)
+    expect(income.notApplied).toBe(2) // the two lines of money out; the duplicate is not counted
   })
 
   it('marking a transfer clears the category, and a category clears the transfer', () => {

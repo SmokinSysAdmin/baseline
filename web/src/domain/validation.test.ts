@@ -19,6 +19,8 @@ describe('validation, as on the phone', () => {
     expect(validateTransaction({ ...draft, amount: 0, accountID: null, categoryID: null }, undefined, now))
       .toEqual(['nonPositiveAmount', 'missingAccount', 'missingCategory'])
     expect(validateTransaction(draft, income, now)).toEqual(['categoryKindMismatch'])
+    // Money in may go to a spending category, as a refund.
+    expect(validateTransaction({ ...draft, kind: 'income' }, { ...income, kind: 'expense' }, now)).toEqual([])
     expect(validateTransaction({ ...draft, date: new Date(2028, 2, 11) }, undefined, now)).toEqual(['dateTooFarInFuture'])
     expect(validateTransaction({ ...draft, date: new Date(1977, 2, 9) }, undefined, now)).toEqual(['dateTooFarInPast'])
   })

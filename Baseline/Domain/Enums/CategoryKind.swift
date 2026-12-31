@@ -22,7 +22,9 @@ enum CategoryKind: String, CaseIterable, Codable, Hashable, Sendable {
         case .both:
             return true
         case .expense:
-            return kind == .expense
+            // Money in on a spending category is a refund: it goes back into
+            // that category's envelope.
+            return kind == .expense || kind == .income
         case .income:
             return kind == .income
         }

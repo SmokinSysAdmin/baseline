@@ -37,13 +37,13 @@ export function rangeBetween(rows: readonly ReviewLine[], from: string, to: stri
 
 export interface BulkResult {
   rows: ReviewLine[]
-  /** Ticked lines the change could not apply to, e.g. an income category on money out. */
+  /** Ticked lines the change could not apply to: an income category on money out. */
   notApplied: number
 }
 
 /**
- * Gives every ticked line the category, if the category suits it: an expense
- * category only goes on money out. A transfer given a category stops being a
+ * Gives every ticked line the category, if the category suits it: an income
+ * category only goes on money in. A spending category on money in is a refund. A transfer given a category stops being a
  * transfer. Lines it does not suit are counted, not changed.
  */
 export function applyCategory(rows: readonly ReviewLine[], selected: ReadonlySet<string>, category: Category): BulkResult {

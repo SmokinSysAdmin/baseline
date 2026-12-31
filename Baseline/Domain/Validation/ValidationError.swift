@@ -46,8 +46,8 @@ enum ValidationError: Error, Equatable, Hashable, Sendable, CaseIterable {
     case missingCategory
 
     /// A transaction's category does not permit the transaction's
-    /// `TransactionKind` -- e.g. an income entry tagged with an
-    /// expense-only category. See `CategoryKind.allows(_:)`.
+    /// `TransactionKind` -- e.g. an expense entry tagged with an
+    /// income-only category. See `CategoryKind.allows(_:)`.
     case categoryKindMismatch
 
     /// A date fell more than `ValidationRules.maxFutureDays` after the

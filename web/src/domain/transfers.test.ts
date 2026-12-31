@@ -42,6 +42,11 @@ describe('transfers', () => {
     expect(summary.expenses).toBe(1_000)
   })
 
+  it('let money in take a spending category, but never money out an income one', () => {
+    expect(categoryAllows('expense', 'income')).toBe(true)
+    expect(categoryAllows('income', 'expense')).toBe(false)
+  })
+
   it('take no category', () => {
     for (const c of ['expense', 'income', 'both'] as const) {
       expect(categoryAllows(c, 'transfer_in')).toBe(false)

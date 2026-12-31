@@ -106,7 +106,7 @@ final class TransactionEditorViewModelTests: XCTestCase {
 
     // MARK: - The category/kind invariant
 
-    func testChangingKindToIncomeClearsAnExpenseOnlyCategory() async throws {
+    func testChangingKindToIncomeKeepsASpendingCategoryAsARefund() async throws {
         let fixture = try await makeFixture()
         let viewModel = fixture.viewModel
         viewModel.loadReferenceData()
@@ -114,16 +114,25 @@ final class TransactionEditorViewModelTests: XCTestCase {
 
         viewModel.kind = .income
 
-        XCTAssertNil(
-            viewModel.draft.categoryID,
-            "an expense-only category must not survive a flip to income"
-        )
-        XCTAssertEqual(viewModel.draft.kind, .income)
+        XCTAssertEqual(viewModel.draft.categoryID, groceriesID, "money in on a spending category is a refund")
+        XCTAssertFalse(viewModel.validationErrors.contains(.categoryKindMismatch))
         XCTAssertEqual(
             viewModel.selectableCategories.map { $0.id },
-            [transfersID, salaryID],
-            "income may be tagged by both-direction and income-only categories, in sort order"
+            [groceriesID, transfersID, salaryID],
+            "income may be tagged by every unarchived category, in sort order"
         )
+    }
+
+    func testChangingKindToExpenseClearsAnIncomeOnlyCategory() async throws {
+        let fixture = try await makeFixture()
+        let viewModel = fixture.viewModel
+        viewModel.loadReferenceData()
+        viewModel.kind = .income
+        viewModel.select(categoryID: salaryID)
+
+        viewModel.kind = .expense
+
+        XCTAssertNil(viewModel.draft.categoryID, "an income-only category must not survive a flip to expense")
     }
 
     func testCategoryThatAllowsBothDirectionsSurvivesAKindChange() async throws {
